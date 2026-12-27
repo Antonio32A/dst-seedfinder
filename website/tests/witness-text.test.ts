@@ -35,6 +35,29 @@ describe("a witness described", () => {
         expect(route.section === "routes" && route.legs[0].wormholes).toEqual([jump]);
     });
 
+    it("lists every stop of a route in order, a prefab picked twice and a stop returned to included", () => {
+        const [portal, first, second, sinkhole] = [at("multiplayer_portal", 0, 0), at("nightsword", 0, 40), { ...at("nightsword", 30, 40), index: 1 }, at("cave_entrance", 30, 0)];
+        expect(describeWitness({
+            section: "routes", index: 0, ok: true, length: 110, stops: [portal, first, second, sinkhole],
+            legs: [
+                { from: portal, to: first, distance: 40, wormholes: [] },
+                { from: first, to: second, distance: 30, wormholes: [] },
+                { from: second, to: sinkhole, distance: 40, wormholes: [] }
+            ]
+        })).toBe("Route rule 1: multiplayer_portal -> nightsword -> nightsword -> cave_entrance: 110 units (27.5 tiles)");
+        const [queen, cane] = [at("beequeenhive", 0, 40), at("cane", 30, 40)];
+        const [returned] = parseWitnesses([{
+            section: "routes", index: 1, ok: true, length: 100, stops: [portal, queen, cane, queen],
+            legs: [
+                { from: portal, to: queen, distance: 40, wormholes: [] },
+                { from: queen, to: cane, distance: 30, wormholes: [] },
+                { from: cane, to: queen, distance: 30, wormholes: [] }
+            ]
+        }]);
+        expect(returned.section === "routes" && returned.stops).toEqual([portal, queen, cane, queen]);
+        expect(describeWitness(returned)).toBe("Route rule 2: multiplayer_portal -> beequeenhive -> cane -> beequeenhive: 100 units (25 tiles)");
+    });
+
     it("names a turf bridge's rooms by room and task, and says when there's none", () => {
         const [bridge, none] = parseWitnesses([
             {

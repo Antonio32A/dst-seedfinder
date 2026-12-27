@@ -28,8 +28,13 @@ type Distance is Data:
 type Tiles is Data:
   Tiles{from: List<&2, U32>, to: List<&2, U32>, max: U32}
 
+# A route stop: an instance of its prefab set, or the instance stop `stop` took, again.
+type Stop is Data:
+  Among{prefabs: List<&2, U32>}
+  Back{stop: U32}
+
 type Route is Data:
-  Route{from: List<&2, U32>, visit: List<&2, List<&2, U32>>, to: Maybe<&2, List<&2, U32>>, max: F64Repr.F64, fixed: Bool, metric: Metric}
+  Route{from: List<&2, U32>, visit: List<&2, Stop>, to: Maybe<&2, List<&2, U32>>, max: F64Repr.F64, fixed: Bool, metric: Metric}
 
 type Bridge is Data:
   Bridge{min: Maybe<&2, F64Repr.F64>, max: Maybe<&2, F64Repr.F64>}
@@ -267,15 +272,28 @@ def island_of(+build: Builds.Build, json: Json.Json, +path: String, +caves: Bool
     links : Bool <- Parse.optional_flag(Parse.field(fields, links_key(caves)), path ++ "." ++ links_key(caves))
     return Island{at, min, max, links, caves}
 
-def stop_sets(+build: Builds.Build, stops: List<&2, Json.Json>, +path: String, +i: U32, +caves: Bool) -> Result<&1, &1, U32 & String, List<&2, List<&2, U32>>>:
+def stop_of(+build: Builds.Build, +json: Json.Json, +path: String, +caves: Bool) -> Result<&1, &1, U32 & String, Stop>:
+  match json:
+    case Json.JObj{_}:
+      do Result<&1, &1, U32 & String, Stop>:
+        +fields : List<&2, Json.Json> <- Parse.keyed_fields(json, ["back_to"], path)
+        raw : Json.Json <- Parse.required_field(fields, path, "back_to")
+        stop : U32 <- Parse.integer(raw, path ++ ".back_to")
+        return Back{stop}
+    case _:
+      do Result<&1, &1, U32 & String, Stop>:
+        ids : List<&2, U32> <- prefab_set(build, json, path, caves)
+        return Among{ids}
+
+def stops_of(+build: Builds.Build, stops: List<&2, Json.Json>, +path: String, +i: U32, +caves: Bool) -> Result<&1, &1, U32 & String, List<&2, Stop>>:
   match stops:
     case Nil{}:
       Done{Nil{}}
-    case Con{stop, rest}:
-      do Result<&1, &1, U32 & String, List<&2, List<&2, U32>>>:
-        ids : List<&2, U32> <- prefab_set(build, stop, Parse.indexed(path ++ ".visit", i), caves)
-        others : List<&2, List<&2, U32>> <- stop_sets(build, rest, path, (i + 1 : U32), caves)
-        return ids <> others
+    case Con{+stop, rest}:
+      do Result<&1, &1, U32 & String, List<&2, Stop>>:
+        first : Stop <- stop_of(build, stop, Parse.indexed(path ++ ".visit", i), caves)
+        others : List<&2, Stop> <- stops_of(build, rest, path, (i + 1 : U32), caves)
+        return first <> others
 
 def optional_prefab_set(+build: Builds.Build, m: Maybe<&2, Json.Json>, +path: String, +caves: Bool) -> Result<&1, &1, U32 & String, Maybe<&2, List<&2, U32>>>:
   match m:
@@ -286,77 +304,31 @@ def optional_prefab_set(+build: Builds.Build, m: Maybe<&2, Json.Json>, +path: St
         ids : List<&2, U32> <- prefab_set(build, json, path, caves)
         return Some{ids}
 
-type Seen is Data:
-  Seen{prefab: U32, stop: U32}
+# A back_to stop and the stop it returns to.
+type Return is Data:
+  Return{stop: U32, target: U32}
 
-def seen_stop(seen: List<&2, Seen>, +prefab: U32) -> Maybe<&2, U32>:
-  match seen:
+def returns(visit: List<&2, Stop>, +stop: U32) -> List<&2, Return>:
+  match visit:
     case Nil{}:
-      None{}
-    case Con{Seen{+id, +stop}, rest}:
-      Bool.pick(Maybe<&2, U32>, U32.is_eq(id, prefab), Some{stop}, seen_stop(rest, prefab))
+      Nil{}
+    case Con{Back{+target}, rest}:
+      Return{stop, target} <> returns(rest, (stop + 1 : U32))
+    case Con{Among{_}, rest}:
+      returns(rest, (stop + 1 : U32))
 
-def unseen(+build: Builds.Build, found: Maybe<&2, U32>, +prefab: U32, +stop: U32, +path: String) -> Result<&1, &1, U32 & String, Unit>:
-  match found:
-    case None{}:
-      Done{Unit{}}
-    case Some{+earlier}:
-      Fail{Parse.failure(path ++ ": " ++ Parse.quoted(SearchVocab.prefab_name(build, prefab)) ++ " is in both visit[" ++ U32.show(earlier) ++ "] and visit[" ++ U32.show(stop) ++ "]")}
-
-def mark_stop(+build: Builds.Build, ids: List<&2, U32>, +stop: U32, +path: String, +seen: List<&2, Seen>) -> Result<&1, &1, U32 & String, List<&2, Seen>>:
-  match ids:
-    case Nil{}:
-      Done{seen}
-    case Con{+id, rest}:
-      do Result<&1, &1, U32 & String, List<&2, Seen>>:
-        fresh : Unit <- unseen(build, seen_stop(seen, id), id, stop, path)
-        mark_stop(build, rest, stop, path, List.append(&2, Seen, seen, [Seen{id, stop}]))
-
-def mark_stops(+build: Builds.Build, stops: List<&2, List<&2, U32>>, +stop: U32, +path: String, +seen: List<&2, Seen>) -> Result<&1, &1, U32 & String, List<&2, Seen>>:
-  match stops:
-    case Nil{}:
-      Done{seen}
-    case Con{ids, rest}:
-      do Result<&1, &1, U32 & String, List<&2, Seen>>:
-        +more : List<&2, Seen> <- mark_stop(build, ids, stop, path, seen)
-        mark_stops(build, rest, (stop + 1 : U32), path, more)
-
-def shared_names(+build: Builds.Build, ends: List<&2, U32>, +seen: List<&2, Seen>, +acc: List<&2, String>) -> List<&2, String>:
-  match ends:
-    case Nil{}:
-      acc
-    case Con{+id, rest}:
-      shared_names(build, rest, seen, Bool.pick(List<&2, String>, Maybe.is_some(&2, U32, seen_stop(seen, id)), SearchVocab.prefab_name(build, id) <> acc, acc))
-
-def least_name(names: List<&2, String>, +best: String) -> String:
-  match names:
-    case Nil{}:
-      best
-    case Con{+name, rest}:
-      least_name(rest, Bool.pick(String, String.is_lt(name, best), name, best))
-
-def endpoint_free(names: List<&2, String>, +path: String) -> Result<&1, &1, U32 & String, Unit>:
-  match names:
-    case Nil{}:
-      Done{Unit{}}
-    case Con{+first, +rest}:
-      Fail{Parse.failure(path ++ ": " ++ Parse.quoted(least_name(rest, first)) ++ " is both a visit stop and the route's from/to")}
-
-def route_ends(+from: List<&2, U32>, to: Maybe<&2, List<&2, U32>>) -> List<&2, U32>:
-  match to:
-    case None{}:
-      from
-    case Some{ids}:
-      List.append(&2, U32, from, ids)
-
-# Visit stops are pairwise disjoint and disjoint from `from` and `to` (config.py check_route_stops).
-def disjoint_stops(+build: Builds.Build, +route: Route, +path: String) -> Result<&1, &1, U32 & String, Route>:
-  match route:
-    case Route{+from, +visit, +to, _, _, _}:
-      do Result<&1, &1, U32 & String, Route>:
-        +seen : List<&2, Seen> <- mark_stops(build, visit, 0, path, Nil{})
-        ok : Unit <- endpoint_free(shared_names(build, route_ends(from, to), seen, Nil{}), path)
-        return route
+# A route has at most one back_to stop, in a fixed order, at least two stops after the one it returns to.
+def returning(found: List<&2, Return>, +route: Route, +path: String) -> Result<&1, &1, U32 & String, Route>:
+  match found route:
+    case Nil{} _:
+      Done{route}
+    case Con{Return{+first, _}, Con{Return{+second, _}, _}} _:
+      Fail{Parse.failure(path ++ ": visit[" ++ U32.show(first) ++ "] and visit[" ++ U32.show(second) ++ "] are both back_to (at most one per route)")}
+    case Con{_, Nil{}} Route{_, _, _, _, False{}, _}:
+      Fail{Parse.failure(path ++ ": back_to needs \"order\": \"fixed\"")}
+    case Con{Return{+stop, +target}, Nil{}} Route{_, _, _, _, True{}, _}:
+      Bool.pick(Result<&1, &1, U32 & String, Route>, (stop < 2 : U32) || (target > (stop - 2) : U32),
+        Fail{Parse.failure(Parse.indexed(path ++ ".visit", stop) ++ ": back_to " ++ U32.show(target) ++ " must be at least two stops earlier")}, Done{route})
 
 def route_of(+build: Builds.Build, json: Json.Json, +path: String, +caves: Bool) -> Result<&1, &1, U32 & String, Route>:
   do Result<&1, &1, U32 & String, Route>:
@@ -365,13 +337,13 @@ def route_of(+build: Builds.Build, json: Json.Json, +path: String, +caves: Bool)
     raw_visit : Json.Json <- Parse.required_field(fields, path, "visit")
     stops : List<&2, Json.Json> <- Parse.items_of(raw_visit, path ++ ".visit")
     listed : List<&2, Json.Json> <- Parse.nonempty_capped(stops, 6, "stops", path ++ ".visit")
-    visit : List<&2, List<&2, U32>> <- stop_sets(build, listed, path, 0, caves)
+    +visit : List<&2, Stop> <- stops_of(build, listed, path, 0, caves)
     to : Maybe<&2, List<&2, U32>> <- optional_prefab_set(build, Parse.field(fields, "to"), path ++ ".to", caves)
     raw_max : Json.Json <- Parse.required_field(fields, path, "max")
     max : F64Repr.F64 <- Parse.distance(raw_max, path ++ ".max")
     fixed : Bool <- Parse.binary_choice(Parse.field(fields, "order"), "any", "fixed", path ++ ".order")
     metric : Metric <- metric_of(fields, path, caves)
-    disjoint_stops(build, Route{from, visit, to, max, fixed, metric}, path)
+    returning(returns(visit, 0), Route{from, visit, to, max, fixed, metric}, path)
 
 def section_items(+fields: List<&2, Json.Json>, +path: String, +section: String) -> Result<&1, &1, U32 & String, List<&2, Json.Json>>:
   do Result<&1, &1, U32 & String, List<&2, Json.Json>>:
@@ -498,12 +470,21 @@ def distances_reading(+build: Builds.Build, distances: List<&2, Distance>, +n: N
     case Con{Distance{+from, +to, _, _, +metric}, rest}:
       distances_reading(build, rest, metric_reading(build, metric, reading(reading(n, from), to)))
 
+def stop_prefabs(visit: List<&2, Stop>) -> List<&2, U32>:
+  match visit:
+    case Nil{}:
+      Nil{}
+    case Con{Among{+prefabs}, rest}:
+      List.append(&2, U32, prefabs, stop_prefabs(rest))
+    case Con{Back{_}, rest}:
+      stop_prefabs(rest)
+
 def routes_reading(+build: Builds.Build, routes: List<&2, Route>, +n: Needs) -> Needs:
   match routes:
     case Nil{}:
       n
     case Con{Route{+from, +visit, +to, _, _, +metric}, rest}:
-      +stops = List.append(&2, U32, List.concat(&2, U32, visit), Maybe.default(&2, List<&2, U32>, to, Nil{}))
+      +stops = List.append(&2, U32, stop_prefabs(visit), Maybe.default(&2, List<&2, U32>, to, Nil{}))
       routes_reading(build, rest, metric_reading(build, metric, reading(reading(n, from), stops)))
 
 def masses_reading(+n: Needs) -> Needs:

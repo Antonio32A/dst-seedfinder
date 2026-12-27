@@ -13,6 +13,7 @@ import ./filters/level_checks.bend as LevelChecks
 import ./level/choose.bend as LevelChoose
 import ./filters/json.bend as Json
 import ./data/builds.bend as Builds
+import ./f64/repr.bend as F64Repr
 
 # Golden values below come from the reference harness (the real worldgen Lua under DST's PCG32),
 # which matches set pieces dumped from the game (builds 747465 and 756039) for seeds 1..1000.
@@ -397,6 +398,63 @@ law config_rejects_level_sections_in_filters:
     == (Fail{(2, "config: unknown key \"tasks\" in filters[0]")}, Fail{(2, "config: unknown key \"criteria\" in the config")}) : Result<&1, &1, U32 & String, Config.Config> & Result<&1, &1, U32 & String, Config.Config>}
 
 def config_rejects_level_sections_in_filters():
+  {==}
+
+def routed(+visit: String, +order: String) -> Result<&1, &1, U32 & String, Config.Config>:
+  Config.config_of("{\"version\": 3, \"build\": 762172, \"filters\": [{\"routes\": [{\"from\": \"flower\", \"visit\": " ++ visit ++ order ++ ", \"max\": 10}]}]}", None{})
+
+def first_routes(compiled: Result<&1, &1, U32 & String, Config.Config>) -> List<&2, Rules.Route>:
+  match compiled:
+    case Done{Config.Config{_, _, _, Con{Rules.Later{_, _, _, _, _, +routes, _}, _}, _, _}}:
+      routes
+    case _:
+      Nil{}
+
+def flower_route(+visit: List<&2, Rules.Stop>, +to: Maybe<&2, List<&2, U32>>, +fixed: Bool) -> List<&2, Rules.Route>:
+  [Rules.Route{[99], visit, to, F64Repr.from_u32(10), fixed, Rules.Metric{False{}, False{}, False{}}}]
+
+# docs/config.md section 4 E: the points of a route may share prefabs (flower is vocabulary id 99, evergreen 83), and a
+# stop may be a back_to.
+law config_reads_route_stops:
+  {(first_routes(routed("[\"flower\", [\"flower\", \"evergreen\"], \"flower\"], \"to\": \"flower\"", "")), first_routes(routed("[\"evergreen\", \"flower\", {\"back_to\": 0}]", ", \"order\": \"fixed\"")))
+    == (flower_route([Rules.Among{[99]}, Rules.Among{[99, 83]}, Rules.Among{[99]}], Some{[99]}, False{}), flower_route([Rules.Among{[83]}, Rules.Among{[99]}, Rules.Back{0}], None{}, True{}))
+    : List<&2, Rules.Route> & List<&2, Rules.Route>}
+
+def config_reads_route_stops():
+  {==}
+
+# docs/config.md section 7: a route has at most one back_to stop, in a fixed order, at least two stops after the stop
+# it returns to.
+law config_rejects_misplaced_back_to:
+  {(routed("[\"evergreen\", \"flower\", {\"back_to\": 0}, {\"back_to\": 0}]", ", \"order\": \"fixed\""), routed("[\"evergreen\", \"flower\", {\"back_to\": 0}]", ""),
+    routed("[\"evergreen\", {\"back_to\": 0}]", ", \"order\": \"fixed\""), routed("[\"evergreen\", \"flower\", {\"back_to\": 1}]", ", \"order\": \"fixed\""),
+    routed("[{\"back_to\": 0}]", ", \"order\": \"fixed\""), routed("[\"evergreen\", \"flower\", {\"back_to\": 5}]", ", \"order\": \"fixed\""))
+    == (Fail{(2, "config: filters[0].routes[0]: visit[2] and visit[3] are both back_to (at most one per route)")}, Fail{(2, "config: filters[0].routes[0]: back_to needs \"order\": \"fixed\"")},
+      Fail{(2, "config: filters[0].routes[0].visit[1]: back_to 0 must be at least two stops earlier")}, Fail{(2, "config: filters[0].routes[0].visit[2]: back_to 1 must be at least two stops earlier")},
+      Fail{(2, "config: filters[0].routes[0].visit[0]: back_to 0 must be at least two stops earlier")}, Fail{(2, "config: filters[0].routes[0].visit[2]: back_to 5 must be at least two stops earlier")})
+    : Result<&1, &1, U32 & String, Config.Config> & Result<&1, &1, U32 & String, Config.Config> & Result<&1, &1, U32 & String, Config.Config> & Result<&1, &1, U32 & String, Config.Config>
+      & Result<&1, &1, U32 & String, Config.Config> & Result<&1, &1, U32 & String, Config.Config>}
+
+def config_rejects_misplaced_back_to():
+  {==}
+
+# Of a route's back_to errors, two back_to stops come first, then a missing "order": "fixed", then the distance.
+law config_orders_back_to_errors:
+  {(routed("[{\"back_to\": 0}, {\"back_to\": 0}]", ", \"order\": \"fixed\""), routed("[\"evergreen\", {\"back_to\": 0}]", ""))
+    == (Fail{(2, "config: filters[0].routes[0]: visit[0] and visit[1] are both back_to (at most one per route)")}, Fail{(2, "config: filters[0].routes[0]: back_to needs \"order\": \"fixed\"")})
+    : Result<&1, &1, U32 & String, Config.Config> & Result<&1, &1, U32 & String, Config.Config>}
+
+def config_orders_back_to_errors():
+  {==}
+
+law config_rejects_malformed_stops:
+  {(routed("[\"evergreen\", \"flower\", {\"back_to\": 0, \"stop\": 1}]", ", \"order\": \"fixed\""), routed("[\"evergreen\", \"flower\", {}]", ", \"order\": \"fixed\""),
+    routed("[\"evergreen\", \"flower\", {\"back_to\": \"evergreen\"}]", ", \"order\": \"fixed\""), routed("[7]", ""))
+    == (Fail{(2, "config: unknown key \"stop\" in filters[0].routes[0].visit[2]")}, Fail{(2, "config: filters[0].routes[0].visit[2].back_to is required")},
+      Fail{(2, "config: filters[0].routes[0].visit[2].back_to must be an integer in 0..4294967295")}, Fail{(2, "config: filters[0].routes[0].visit[0] must be a prefab id or a list of prefab ids")})
+    : Result<&1, &1, U32 & String, Config.Config> & Result<&1, &1, U32 & String, Config.Config> & Result<&1, &1, U32 & String, Config.Config> & Result<&1, &1, U32 & String, Config.Config>}
+
+def config_rejects_malformed_stops():
   {==}
 
 law config_rejects_unknown_platform:

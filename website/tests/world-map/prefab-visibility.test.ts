@@ -109,6 +109,21 @@ describe("the prefabs a map shows", () => {
         expect(named.filter((prefab) => !defaultShown(SEARCH).has(prefab))).toEqual([]);
     });
 
+    it("shows the prefabs of a route that returns to an earlier stop, and nothing for the return itself", () => {
+        const search: SeedfinderConfig = {
+            version: 3,
+            build: 756039,
+            filters: [{
+                routes: [{ from: "multiplayer_portal", visit: ["nightsword", UNDRAWN, { back_to: 0 }, "nightsword"], order: "fixed", max: 2000 }]
+            }]
+        };
+        const shown = defaultShown(search);
+        expect(shown).toContain(UNDRAWN);
+        expect(shown).toContain("nightsword");
+        expect([...shown].filter((prefab) => typeof prefab !== "string")).toEqual([]);
+        expect(shown.size).toBe(new Set([...defaultShown(), UNDRAWN, "nightsword", "multiplayer_portal"]).size);
+    });
+
     it("shows a named prefab although the game doesn't draw it", () => {
         const search: SeedfinderConfig = {
             version: 3,

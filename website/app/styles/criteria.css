@@ -310,10 +310,17 @@
     border-bottom: 1px solid var(--separator);
 }
 
-.route-stop .prefab-set {
+.route-stop .prefab-set,
+.route-stop__return {
     margin-top: 0;
     flex: 1 1 260px;
     min-width: 0;
+}
+
+.route-stops__add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
 }
 
 .route-stop__actions {

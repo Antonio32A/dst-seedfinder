@@ -193,16 +193,25 @@ It holds iff `min ≤ D(from, to) ≤ max`. With no pair, `D = ∞`, so `max` fa
 
 ### E. `routes` (≤ 16 rules)
 
-`{"from": prefab set, "visit": [prefab set, ...], "to"?: prefab set, "max": distance, "order"?: "any"|"fixed", "metric"?, "wormholes"?}`
+`{"from": prefab set, "visit": [stop, ...], "to"?: prefab set, "max": distance, "order"?: "any"|"fixed", "metric"?, "wormholes"?}`
 
-- `visit` has 1–6 stops, and each stop is a prefab set. The stops' ids must be pairwise disjoint and disjoint from
-  `from` and `to`. `from` and `to` may overlap (a round trip).
-- A route is `p0 ∈ from`, then one instance of each stop, then `pk+1 ∈ to` if `to` is given (otherwise it ends at the
+- `visit` has 1–6 stops. A stop is a prefab set or `{"back_to": n}`.
+- A route is `p0 ∈ from`, then one instance per stop, then `pk+1 ∈ to` if `to` is given (otherwise it ends at the
   last stop). With `order: "fixed"` the stops come in the listed order; with `"any"` (default), in any order.
+- **Different instances.** A route never uses an instance twice: `p0`, the instances of the prefab-set stops and
+  `pk+1` are pairwise different. So stops that share a prefab id, with each other or with `from` or `to`, take
+  different instances of it, and any number of them may share one:
+  `"visit": ["nightsword", "nightsword", "nightsword"]` needs three different Dark Swords (with fewer there is no
+  route). The two exceptions: `pk+1` may be `p0` (`from` and `to` overlap: a round trip), and a `back_to` stop.
+- **`back_to`.** The stop `{"back_to": n}` is the instance the route chose for `visit[n]`: the route returns to it.
+  It needs `"order": "fixed"`, `visit[n]` must be at least two stops earlier (`n ≤ i − 2` for the stop `visit[i]`, so
+  the route visits another stop before it returns), and a route has at most one.
 - Its length is `Σ d(pi, pi+1)` (§ 5) with the rule's metric and wormholes. `L` is the exact minimum over all orders
   and instance choices, with no heuristics (∞ if none is finite). The rule holds iff `L ≤ max`.
 - Instances are consistent: consecutive legs share the instance, unlike modbase's `tsp`, which takes each leg's nearest
-  pair independently. Only `pk+1 = p0` may repeat an instance.
+  pair independently.
+- Stops that share a prefab make the search track which instances a route has used, so the work grows with the
+  number of instances of that prefab in the world: rare things are cheap, trees are not.
 
 ### F. `bridges` (≤ 16 rules)
 
@@ -374,11 +383,13 @@ parse it: it validates with the schema and the caps first.
 | unknown tile | `unknown tile "<name>" in <path>` |
 | non-land tile | `tile "<name>" in <path> is not a land tile` |
 | bad prefab swap | `unknown prefab swap "<category>": <value> in <path>` |
-| route stops overlap | `<path>: "<id>" is in both visit[<i>] and visit[<j>]` |
-| stop is an endpoint | `<path>: "<id>" is both a visit stop and the route's from/to` |
+| more than one `back_to` stop | `<path>: visit[<i>] and visit[<j>] are both back_to (at most one per route)` |
+| `back_to` without a fixed order | `<path>: back_to needs "order": "fixed"` |
+| `back_to` not at least two stops earlier | `<path>.visit[<k>]: back_to <n> must be at least two stops earlier`, e.g. `filters[0].routes[0].visit[1]: back_to 0 must be at least two stops earlier` |
 
 Not expressible in the schema, so only the finder catches them: repeated keys, `20.0` for an integer (JSON Schema
-accepts it), overlapping route stops, and `placed` names that aren't keys of `required`.
+accepts it), the three `back_to` rules above (the schema only limits `n` to 0–3), and `placed` names that aren't keys of
+`required`.
 
 ## 8. Search command and output
 
@@ -455,7 +466,7 @@ hit). Instances are `{"prefab", "index", "x", "z"}`, and distances are world uni
 | tiles | `distance` (steps), `from_tile`, `to_tile` as `{"tx", "ty", "x", "z"}` (x/z of the tile centre) |
 | distances | `distance`, `from`, `to`, `wormholes: [{"entry", "exit"}]` (jumps in path order; `pillars` in the caves). With `D = ∞` (possible with only `min`), it's just `"distance": null`. |
 | bridges | `length` (`L`), `from` and `to`: the bridge's rooms as `{"node", "type", "x", "z"}` (the topology node's id, its `NODE_TYPE` and its savedata position in whole world units; `from` is the room whose turf the bridge is made of), and `stray`: `"from"` or `"to"`, the room left behind (the one whose nearest other non-Blank linked room is farther away; `"from"` on a tie). With `L` null, it's just `"length": null`. On a tie in `L`, the first link in `GRPH` order. |
-| routes | `length`, `stops` (instances in visiting order, `from` first), `legs: [{"from", "to", "distance", "wormholes"}]` (`pillars` in the caves) |
+| routes | `length`, `stops` (instances in visiting order, `from` first; a `back_to` stop repeats the instance it returns to), `legs: [{"from", "to", "distance", "wormholes"}]` (one per pair of consecutive `stops`; `pillars` in the caves) |
 | islands | `area` (`A`), `at` (the instance that gives `A`, any one on a tie), `tile` (its anchor tile as `{"tx", "ty", "x", "z"}`, x/z of the tile centre), `landmasses: [{"tx", "ty", "area"}]` (one tile of each landmass of the reach and its tile count: the anchor's landmass at `tile` first, then the others in the order the links reached them, each at its exit anchor tile; one entry without the links flag) and `bounds: {"tx0", "ty0", "tx1", "ty1"}` (the inclusive tile bounding box of the reach). With `A` null, it's just `"area": null`. |
 
 On ties, the witness instances are any optimal choice. Only the values are normative.
@@ -595,6 +606,36 @@ Forest hunters rooms there, 1920 tiles, from the 48475-tile mainland:
             "wormholes":[{"entry":{"prefab":"wormhole","index":2,"x":-116,"z":656},
                           "exit":{"prefab":"wormhole","index":3,"x":612,"z":80}}]}, ...]}, ...]}
 done {"scanned": 1, "last_scanned": 1, "next_seed": null, "hits": 1, "stopped": "end"}
+```
+
+**Two Dark Swords on the way down** (a `routes` rule): from the spawn to a Dark Sword, to another Dark Sword, to a
+pickaxe, then to a sinkhole, in that order, within 500 tiles. The two `nightsword` stops are different swords:
+
+```json
+{"from": "multiplayer_portal", "visit": ["nightsword", "nightsword", "pickaxe"], "to": "cave_entrance",
+ "order": "fixed", "max": 2000}
+```
+
+On seed 24553 (`"build": 762172`, `"platform": "linux"`) the route is 1980.6 units long and takes Dark Sword 1, then
+Dark Sword 0 (trimmed):
+
+```
+24553 {"entry":0,"level":{...},"results":[{"section":"routes","index":0,"ok":true,"length":1980.597,
+   "stops":[portal, nightsword #1, nightsword #0, pickaxe #0, cave_entrance #4], "legs":[...]}]}
+```
+
+**There and back** (a `routes` rule): from the spawn to the Bee Queen's hive, to a Walking Cane, and back to the same
+hive, within 500 tiles. `{"back_to": 0}` is the hive of `visit[0]`:
+
+```json
+{"from": "multiplayer_portal", "visit": ["beequeenhive", "cane", {"back_to": 0}], "order": "fixed", "max": 2000}
+```
+
+On seed 18 (same build and platform) the route is 691.8 units long, and the hive is in `stops` twice (trimmed):
+
+```
+18 {"entry":0,"level":{...},"results":[{"section":"routes","index":0,"ok":true,"length":691.818,
+   "stops":[portal, beequeenhive #0, cane #0, beequeenhive #0], "legs":[...]}]}
 ```
 
 **Two alternatives**: `generation` needs 5 misc boons and Level4Boons together (a cane's boons). Filter 0 ("Pig King")

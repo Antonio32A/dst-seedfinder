@@ -65,7 +65,7 @@ export function defaultShown(
     const named = (search?.filters ?? []).flatMap(({ counts = [], distances = [], routes = [], islands = [] }) => [
         ...counts.flatMap(({ prefab, near }) => [prefab, near?.prefab]),
         ...distances.flatMap(({ from, to }) => [from, to]),
-        ...routes.flatMap(({ from, visit, to }) => [from, ...visit, to]),
+        ...routes.flatMap(({ from, visit, to }) => [from, ...visit.filter((stop) => typeof stop === "string" || Array.isArray(stop)), to]),
         ...islands.map(({ at }) => at)
     ]);
     const drawn = shardCatalog(shard, build).prefabs.filter(({ defaultShown }) => defaultShown).map(({ id }) => id);

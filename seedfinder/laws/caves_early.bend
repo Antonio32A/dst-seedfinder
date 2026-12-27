@@ -150,7 +150,7 @@ def distances(+rules: List<&2, Rules.Distance>) -> Rules.Later:
   Rules.Later{Nil{}, Nil{}, rules, Nil{}, Nil{}, Nil{}, Nil{}}
 
 def routed() -> Rules.Later:
-  Rules.Later{Nil{}, Nil{}, [walked(372, 401)], Nil{}, Nil{}, [Rules.Route{[372], [[401]], None{}, F64Repr.from_u32(40), False{}, Rules.Metric{False{}, True{}, True{}}}], []}
+  Rules.Later{Nil{}, Nil{}, [walked(372, 401)], Nil{}, Nil{}, [Rules.Route{[372], [Rules.Among{[401]}], None{}, F64Repr.from_u32(40), False{}, Rules.Metric{False{}, True{}, True{}}}], []}
 
 # A filter checks early its counts and distances on early prefabs (cave_exit, atrium_gate, minotaur_spawner 401; not
 # spiderhole 449), those without a walk when it has some (the first filter), else the walks (the second); never its

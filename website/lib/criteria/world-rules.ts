@@ -23,6 +23,7 @@ import {
     type PrefabSet,
     type RouteOrder,
     type RouteRule,
+    type RouteVisit,
     type Shard,
     type TileRule,
     type TravelFields,
@@ -82,6 +83,10 @@ export interface BridgeRow {
 export interface RouteStop {
     key: string;
     prefabs: string[];
+    /** The key of the earlier stop this one goes back to, which it does instead of picking prefabs. */
+    backTo?: string;
+    /** The order the route had before this return was added, which comes back when the return goes away. */
+    orderBefore?: RouteOrder;
 }
 
 export interface IslandRow {
@@ -165,6 +170,38 @@ export const newNear = (world: WorldKind): NearRow => ({
 });
 
 export const newRouteStop = (prefabs: string[] = []): RouteStop => ({ key: newKey(), prefabs });
+
+const goesBack = (stop: RouteStop) => stop.backTo !== undefined;
+
+export const hasReturn = (row: RouteRow): boolean => row.stops.some(goesBack);
+
+/** The stops the stop at `index` may go back to: earlier ones that pick prefabs, with another stop in between. */
+export const returnTargets = (row: RouteRow, index: number): RouteStop[] =>
+    row.stops.slice(0, Math.max(index - 1, 0)).filter((stop) => !goesBack(stop));
+
+/** Whether the route can get a stop that goes back to an earlier one: it has room, a target, and none yet. */
+export const canAddReturn = (row: RouteRow): boolean =>
+    row.stops.length < MAX_ROUTE_STOPS && !hasReturn(row) && returnTargets(row, row.stops.length).length > 0;
+
+/** The route with a last stop that goes back to its first stop, visited in the listed order as such a route must be. */
+export const withReturn = (row: RouteRow): RouteRow => ({
+    ...row,
+    order: "fixed",
+    stops: [
+        ...row.stops,
+        { ...newRouteStop(), backTo: returnTargets(row, row.stops.length)[0].key, orderBefore: row.order }
+    ]
+});
+
+/**
+ * The route's stops without the one with `key` and without a stop that went back to it, and its order: the one it had
+ * before its return was added when that return is among the stops removed.
+ */
+export const withoutStop = (row: RouteRow, key: string): Pick<RouteRow, "stops" | "order"> => {
+    const stops = row.stops.filter((stop) => stop.key !== key && stop.backTo !== key);
+    const lost = row.stops.find((stop) => goesBack(stop) && !stops.includes(stop));
+    return { stops, order: lost?.orderBefore ?? row.order };
+};
 
 export const NEW_WORLD_ROW: { [S in WorldSection]: (world: WorldKind) => WorldRows[S][number] } = {
     counts: () => ({ key: newKey(), prefabs: [], mode: "atLeast", min: 1, max: 1, near: null }),
@@ -269,11 +306,16 @@ const bridgeRule = ({
 
 const routeRule = (row: RouteRow, shard: Shard): RouteRule[] => {
     const end = routeEnd(row);
-    if (!filled(row.from, ...row.stops.map((stop) => stop.prefabs)) || row.stops.length === 0) return [];
+    const visit = row.stops.flatMap((stop): RouteVisit[] => {
+        const target = row.stops.findIndex((other) => other.key === stop.backTo);
+        if (goesBack(stop)) return target < 0 ? [] : [{ back_to: target }];
+        return filled(stop.prefabs) ? [asSet(stop.prefabs)] : [];
+    });
+    if (!filled(row.from) || visit.length === 0 || visit.length < row.stops.length) return [];
     return [
         {
             from: asSet(row.from),
-            visit: row.stops.map((stop) => asSet(stop.prefabs)),
+            visit,
             ...(end.length > 0 ? { to: asSet(end) } : {}),
             max: row.max,
             ...(row.order === DEFAULT_ROUTE_ORDER ? {} : { order: row.order }),
@@ -393,10 +435,16 @@ function bridgeRowOf(value: unknown): BridgeRow[] {
 function routeRowOf(value: unknown, world: WorldKind): RouteRow[] {
     const record = asRecord(value);
     const from = prefabIds(record.from, world);
-    const stops = asArray(record.visit).slice(0, MAX_ROUTE_STOPS).map((stop) => newRouteStop(prefabIds(stop, world)));
+    const visit = asArray(record.visit).slice(0, MAX_ROUTE_STOPS);
+    const picked = visit.map((stop) => newRouteStop(prefabIds(stop, world)));
+    const stops = picked.map((stop, index) => {
+        const target = uint32Of(asRecord(visit[index]).back_to);
+        return target === undefined ? stop : { ...stop, backTo: picked[target]?.key };
+    });
     const to = prefabIds(record.to, world);
     const max = distanceOf(record.max);
-    if (!filled(from, ...stops.map((stop) => stop.prefabs)) || stops.length === 0 || max === undefined) return [];
+    const complete = stops.every((stop) => goesBack(stop) || filled(stop.prefabs));
+    if (!filled(from) || !complete || stops.length === 0 || max === undefined) return [];
     const roundTrip = to.length > 0 && to.length === from.length && to.every((id) => from.includes(id));
     const order = record.order === "fixed" ? "fixed" : DEFAULT_ROUTE_ORDER;
     return [{ ...travelOf(record, world), key: newKey(), from, stops, to: roundTrip ? [] : to, roundTrip, order, max }];
@@ -468,16 +516,61 @@ const ISLAND_CHECKS: RowCheck<IslandRow>[] = [
     (row, label) => (row.mode === "between" && row.min > row.max ? error(`${label}: minimum is above maximum.`) : undefined)
 ];
 
+/** How many of a prefab a world can have before a route that uses it in two places is slow to check. */
+export const SLOW_IN_TWO_PLACES = 500;
+/** The same for a route that uses it in three or more places, which gets slow much sooner. */
+export const SLOW_IN_MORE_PLACES = 100;
+
+const WHOLE = new Intl.NumberFormat();
+
+const pickedStops = (row: RouteRow): string[][] =>
+    row.stops.filter((stop) => !goesBack(stop)).map((stop) => stop.prefabs);
+
 const ROUTE_CHECKS: RowCheck<RouteRow>[] = [
     (row, label) => (row.from.length === 0 ? error(`${label} needs a start.`) : undefined),
-    (row, label) => (row.stops.some((stop) => stop.prefabs.length === 0) ? error(`${label} has an empty stop.`) : undefined),
+    (row, label) =>
+        (row.stops.some((stop) => !goesBack(stop) && stop.prefabs.length === 0) ? error(`${label} has an empty stop.`) : undefined),
+    (row, label) =>
+        (row.stops.filter(goesBack).length > 1 ? error(`${label} can return to an earlier stop only once.`) : undefined),
+    (row, label) =>
+        (hasReturn(row) && row.order !== "fixed"
+            ? error(`${label} returns to an earlier stop, so its stops have to be visited in the listed order.`)
+            : undefined),
+    (row, label) => {
+        const misplaced = row.stops.findIndex((stop, index) =>
+            goesBack(stop) && !returnTargets(row, index).some((target) => target.key === stop.backTo));
+        return misplaced < 0
+            ? undefined
+            : error(`${label}: stop ${misplaced + 1} can only return to an earlier stop with another stop in between.`);
+    },
     (row, label, { shard, build }) => {
-        const endpoints = new Set([...row.from, ...routeEnd(row)]);
-        const stopIds = row.stops.flatMap((stop) => [...new Set(stop.prefabs)]);
-        const clash = stopIds.find((id, index) => endpoints.has(id) || stopIds.indexOf(id) !== index);
-        if (clash === undefined) return undefined;
-        const place = endpoints.has(clash) ? "is both a stop and the start or end" : "is in more than one stop";
-        return error(`${label}: ${setLabel([clash], shard, build)} ${place}.`);
+        const onePerWorld = (ids: string[]) => filled(ids) && ids.every((id) => fixedCount([id], shard, build) === 1);
+        const ends = [row.from, routeEnd(row)].filter(onePerWorld);
+        const stops = pickedStops(row).filter(onePerWorld);
+        const needed = (ids: string[]) => {
+            const within = (other: string[]) => other.every((id) => ids.includes(id));
+            return Math.min(ends.filter(within).length, 1) + stops.filter(within).length;
+        };
+        const short = [...ends, ...stops].find((ids) => needed(ids) > new Set(ids).size);
+        return short && error(
+            `${label} needs ${needed(short)} different ones of ${setLabel(short, shard, build)}, but a world has exactly ${new Set(short).size}.`
+        );
+    },
+    (row, label, { shard, build }) => {
+        const places = [[...row.from, ...routeEnd(row)], ...pickedStops(row)];
+        const slowest = [...new Set(places.flat())]
+            .map((id) => ({
+                id,
+                places: places.filter((ids) => ids.includes(id)).length,
+                most: sampleCounts([id], shard, build)[2]
+            }))
+            .filter((prefab) => prefab.places > 1)
+            .filter((prefab) => prefab.most >= (prefab.places > 2 ? SLOW_IN_MORE_PLACES : SLOW_IN_TWO_PLACES))
+            .sort((a, b) => b.most - a.most)
+            .at(0);
+        return slowest && warning(
+            `${label} uses ${setLabel([slowest.id], shard, build)} in ${slowest.places} places, and a world can have around ${WHOLE.format(Number(slowest.most.toPrecision(2)))} of them, so every world will take a long time to check.`
+        );
     }
 ];
 
@@ -556,11 +649,12 @@ export function worldRowsFor(rows: WorldRows, from: WorldKind, to: WorldKind): {
         to: b
     })));
     const routes = carry(rows.routes, (row) => {
-        const prefabSets = [row.from, ...row.stops.map((stop) => stop.prefabs)];
+        const picked = row.stops.filter((stop) => !goesBack(stop));
+        const prefabSets = [row.from, ...picked.map((stop) => stop.prefabs)];
         const required = carryRow(row, prefabSets, from, to, ([start, ...stops]) => ({
             ...row,
             from: start,
-            stops: row.stops.map((stop, index) => ({ ...stop, prefabs: stops[index] }))
+            stops: row.stops.map((stop) => (goesBack(stop) ? stop : { ...stop, prefabs: stops[picked.indexOf(stop)] }))
         }));
         const end = carriedSet(row.to, from, to);
         return required.row ? { row: { ...required.row, to: end.ids }, lost: required.lost + end.lost } : required;
@@ -576,18 +670,5 @@ export function worldRowsFor(rows: WorldRows, from: WorldKind, to: WorldKind): {
             islands: islands.rows
         },
         dropped: counts.dropped + distances.dropped + routes.dropped + islands.dropped
-    };
-}
-
-/** Why `id` can't join `part` of the route, or undefined when it can. */
-export function routeConflict(row: RouteRow, part: "ends" | number): (id: string) => string | undefined {
-    const parts = [
-        { ids: [...row.from, ...routeEnd(row)], name: "the start or end", own: part === "ends" },
-        ...row.stops.map((stop, index) => ({ ids: stop.prefabs, name: `stop ${index + 1}`, own: part === index }))
-    ];
-    const others = parts.filter((other) => !other.own);
-    return (id) => {
-        const taken = others.find((other) => other.ids.includes(id));
-        return taken && `already ${taken.name}`;
     };
 }

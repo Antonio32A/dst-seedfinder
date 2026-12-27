@@ -226,9 +226,11 @@ const metricFieldsOf = (shard: Shard): Fields => ({
 
 const routeShapeOf = (shard: Shard, build: GameBuild) => {
     const prefabSet = prefabSetOf(shard, build);
+    const backTo = objectOf({ back_to: required(uint32) });
+    const stop: Parse = (value, path) => (isRecord(value) ? backTo(value, path) : prefabSet(value, path));
     return objectOf({
         from: required(prefabSet),
-        visit: required(listOf(prefabSet, MAX_ROUTE_STOPS, "stops", MIN_ROUTE_STOPS)),
+        visit: required(listOf(stop, MAX_ROUTE_STOPS, "stops", MIN_ROUTE_STOPS)),
         to: optional(prefabSet),
         max: required(distance),
         order: optional(choiceOf(ROUTE_ORDERS)),
@@ -236,25 +238,18 @@ const routeShapeOf = (shard: Shard, build: GameBuild) => {
     });
 };
 
-const idsOf = (set: unknown): string[] => (set === undefined ? [] : ([] as string[]).concat(set as string | string[]));
-
 const routeOf = (shard: Shard, build: GameBuild): Parse => {
     const routeShape = routeShapeOf(shard, build);
     return (value, path) => {
         const parsed = routeShape(value, path);
-        const stopOf = new Map<string, number>();
-        (parsed.visit as unknown[]).forEach((stop, index) =>
-            new Set(idsOf(stop)).forEach((prefab) => {
-                const earlier = stopOf.get(prefab);
-                if (earlier !== undefined) fail(`${path}: ${quoted(prefab)} is in both visit[${earlier}] and visit[${index}]`);
-                stopOf.set(prefab, index);
-            })
-        );
-        const endpoint = [...idsOf(parsed.from), ...idsOf(parsed.to)]
-            .filter((prefab) => stopOf.has(prefab))
-            .sort()
-            .at(0);
-        if (endpoint !== undefined) fail(`${path}: ${quoted(endpoint)} is both a visit stop and the route's from/to`);
+        const returns = (parsed.visit as unknown[]).flatMap((stop, index) =>
+            (isRecord(stop) ? [{ index, target: stop.back_to as number }] : []));
+        if (returns.length > 1)
+            fail(`${path}: visit[${returns[0].index}] and visit[${returns[1].index}] are both back_to (at most one per route)`);
+        returns.forEach(({ index, target }) => {
+            if (parsed.order !== "fixed") fail(`${path}: back_to needs "order": "fixed"`);
+            if (target > index - 2) fail(`${path}.visit[${index}]: back_to ${target} must be at least two stops earlier`);
+        });
         return parsed;
     };
 };

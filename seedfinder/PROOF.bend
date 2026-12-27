@@ -29,6 +29,11 @@ import ./laws/placed_rules.bend as LawsPlacedRules
 import ./laws/powf_glibc.bend as LawsPowfGlibc
 import ./laws/powf_msvcr90.bend as LawsPowfMsvcr90
 import ./laws/powf_msvcr90_vm.bend as LawsPowfMsvcr90Vm
+import ./laws/route_back_to.bend as LawsRouteBackTo
+import ./laws/route_repeats.bend as LawsRouteRepeats
+import ./laws/route_round_trip.bend as LawsRouteRoundTrip
+import ./laws/route_rows.bend as LawsRouteRows
+import ./laws/routes.bend as LawsRoutes
 import ./laws/search_world.bend as LawsSearchWorld
 import ./laws/voronoi.bend as LawsVoronoi
 import ./laws/world_dump.bend as LawsWorldDump

@@ -31,6 +31,15 @@ def plus(a: Length, b: Length) -> Length:
       +c1 = (carry(t1, a1) + carry(s1, t1) : U32)
       Length{(a2 + b2 + c1 : U32), s1, s0, (ab + bb : U32)}
 
+# a - b, for a length a that is b plus some length.
+def minus(a: Length, b: Length) -> Length:
+  match a b:
+    case Length{+a2, +a1, +a0, +ab} Length{+b2, +b1, +b0, +bb}:
+      +w0 = Bool.to_u32((a0 < b0 : U32))
+      +t1 = (a1 - b1 : U32)
+      +w1 = (Bool.to_u32((a1 < b1 : U32)) + Bool.to_u32((t1 < w0 : U32)) : U32)
+      Length{(a2 - b2 - w1 : U32), (t1 - w0 : U32), (a0 - b0 : U32), (ab - bb : U32)}
+
 # a plus `orthogonal` steps of 4 and `diagonal` steps of 4*sqrt(2).
 def stepped(a: Length, +orthogonal: U32, +diagonal: U32) -> Length:
   match a:

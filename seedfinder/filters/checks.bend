@@ -162,12 +162,84 @@ def tiles(+world: FilterWorld.World, rule: Rules.Tiles) -> Check:
     case Rules.Tiles{+from, +to, +max}:
       tiles_found(FilterTiles.nearest(world, from, to), world, max)
 
-def stop_points(+s: Relax.Space, +world: FilterWorld.World, visit: List<&2, List<&2, U32>>) -> List<&2, List<&2, Anchor.Point>>:
+def stop_points(+s: Relax.Space, +world: FilterWorld.World, visit: List<&2, Rules.Stop>) -> List<&2, List<&2, Anchor.Point>>:
   match visit:
     case Nil{}:
       Nil{}
-    case Con{+ids, rest}:
+    case Con{Rules.Among{+ids}, rest}:
       Relax.points(s, FilterWorld.instances(world, ids)) <> stop_points(s, world, rest)
+    case Con{Rules.Back{_}, rest}:
+      Nil{} <> stop_points(s, world, rest)
+
+def stop_sets(visit: List<&2, Rules.Stop>) -> List<&2, List<&2, U32>>:
+  match visit:
+    case Nil{}:
+      Nil{}
+    case Con{Rules.Among{+ids}, rest}:
+      ids <> stop_sets(rest)
+    case Con{Rules.Back{_}, rest}:
+      Nil{} <> stop_sets(rest)
+
+def shares_prefab(a: List<&2, U32>, +b: List<&2, U32>) -> Bool:
+  match a:
+    case Nil{}:
+      False{}
+    case Con{+id, rest}:
+      Rules.id_in(b, id) || shares_prefab(rest, b)
+
+def is_within(a: List<&2, U32>, +b: List<&2, U32>) -> Bool:
+  match a:
+    case Nil{}:
+      True{}
+    case Con{+id, rest}:
+      Rules.id_in(b, id) && is_within(rest, b)
+
+# The mask of the points (numbered from `other`) that must take another instance than point `point`: those that share
+# a prefab with it, but for the route's start and end, which may be one instance.
+def conflicts_with(sets: List<&2, List<&2, U32>>, +mine: List<&2, U32>, +point: U32, +other: U32, +end: U32) -> U32:
+  match sets:
+    case Nil{}:
+      0
+    case Con{+ids, rest}:
+      +ends = U32.is_zero((point * other : U32)) && U32.is_eq((point + other : U32), end)
+      ((Bool.to_u32(shares_prefab(mine, ids) && Bool.not(U32.is_eq(point, other) || ends)) << U32.to_nat(other)) .|. conflicts_with(rest, mine, point, (other + 1 : U32), end) : U32)
+
+def conflicts(points: List<&2, List<&2, U32>>, +sets: List<&2, List<&2, U32>>, +point: U32, +end: U32) -> List<&2, U32>:
+  match points:
+    case Nil{}:
+      Nil{}
+    case Con{+mine, rest}:
+      conflicts_with(sets, mine, point, 0, end) <> conflicts(rest, sets, (point + 1 : U32), end)
+
+# The mask of the stops before stop `stop` (numbered from `other`) with exactly its prefabs.
+def twins_of(sets: List<&2, List<&2, U32>>, +mine: List<&2, U32>, +stop: U32, +other: U32) -> U32:
+  match sets:
+    case Nil{}:
+      0
+    case Con{+ids, rest}:
+      +twin = (other < stop : U32) && Bool.not(List.is_empty(&2, U32, mine)) && is_within(mine, ids) && is_within(ids, mine)
+      ((Bool.to_u32(twin) << U32.to_nat(other)) .|. twins_of(rest, mine, stop, (other + 1 : U32)) : U32)
+
+def twins(stops: List<&2, List<&2, U32>>, +sets: List<&2, List<&2, U32>>, +stop: U32) -> List<&2, U32>:
+  match stops:
+    case Nil{}:
+      Nil{}
+    case Con{+mine, rest}:
+      twins_of(sets, mine, stop, 0) <> twins(rest, sets, (stop + 1 : U32))
+
+def route_return(found: List<&2, Rules.Return>) -> Maybe<&2, Routes.Return>:
+  match found:
+    case Nil{}:
+      None{}
+    case Con{Rules.Return{+stop, +target}, _}:
+      Some{Routes.Return{stop, target}}
+
+# Which points of a route must take different instances, which stops are interchangeable, and its back_to stop.
+def route_shape(+from: List<&2, U32>, +visit: List<&2, Rules.Stop>, +to: Maybe<&2, List<&2, U32>>, +fixed: Bool) -> Routes.Shape:
+  +stops = stop_sets(visit)
+  +count = U32.from_nat(List.length(&2, List<&2, U32>, stops))
+  +points = {from <> List.append(&2, List<&2, U32>, stops, [Maybe.default(&2, List<&2, U32>, to, Nil{})]) : List<&2, List<&2, U32>>}
+  Routes.Shape{count, fixed, Maybe.is_some(&2, List<&2, U32>, to), conflicts(points, points, 0, (count + 1 : U32)), twins(stops, stops, 0), route_return(Rules.returns(visit, 0))}
 
 def end_points(+s: Relax.Space, +world: FilterWorld.World, to: Maybe<&2, List<&2, U32>>) -> Maybe<&2, List<&2, Anchor.Point>>:
   match to:
@@ -210,7 +282,7 @@ def route(+build: Builds.Build, +world: FilterWorld.World, rule: Rules.Route) ->
   match rule:
     case Rules.Route{+from, +visit, +to, +max, +fixed, +metric}:
       +s = Relax.space(world, metric)
-      route_found(build, Routes.shortest(s, Relax.points(s, FilterWorld.instances(world, from)), stop_points(s, world, visit), end_points(s, world, to), fixed, None{}), metric, s, max)
+      route_found(build, Routes.shortest(s, Relax.points(s, FilterWorld.instances(world, from)), stop_points(s, world, visit), end_points(s, world, to), route_shape(from, visit, to, fixed), None{}), metric, s, max)
 
 def bound_length(+b: Walk.Bound) -> Maybe<&2, Walk.Length>:
   match b:
@@ -274,7 +346,7 @@ def route_holds(+world: FilterWorld.World, rule: Rules.Route) -> Bool:
   match rule:
     case Rules.Route{+from, +visit, +to, +max, +fixed, +metric}:
       +s = Relax.space(world, metric)
-      route_within(Routes.shortest(s, Relax.points(s, FilterWorld.instances(world, from)), stop_points(s, world, visit), end_points(s, world, to), fixed, bound_of(max)), max)
+      route_within(Routes.shortest(s, Relax.points(s, FilterWorld.instances(world, from)), stop_points(s, world, visit), end_points(s, world, to), route_shape(from, visit, to, fixed), bound_of(max)), max)
 
 # How many of the plan's pieces named `name` in the scope's tasks (every task when empty) there are, or were placed.
 def plan_count(plan: List<&2, FilterDump.Planned>, +scope: List<&2, String>, +name: String, +only_placed: Bool) -> U32:

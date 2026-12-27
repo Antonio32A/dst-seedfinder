@@ -80,7 +80,7 @@ def cave_walk() -> Rules.Needs:
 def cave_straight() -> Rules.Needs:
   Rules.needs(build(), [later(Nil{}, [Rules.Count{[372], Some{1}, None{}, None{}}], Nil{}, [Rules.Tiles{[0], [1], 3}], [Rules.Bridge{None{}, None{}}]),
     Rules.Later{Nil{}, [Rules.Count{[275], None{}, None{}, Some{Rules.Near{[372], F64Repr.zero(), straight_metric(True{})}}}], Nil{}, Nil{}, Nil{},
-      [Rules.Route{[372], [[358]], None{}, F64Repr.zero(), False{}, straight_metric(True{})}], []}])
+      [Rules.Route{[372], [Rules.Among{[358]}], None{}, F64Repr.zero(), False{}, straight_metric(True{})}], []}])
 
 # flower (99) to evergreen (83), walking through the wormholes (338).
 def forest_walk() -> Rules.Needs:

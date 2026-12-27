@@ -54,6 +54,45 @@ describe("a witness on the map", () => {
         expect(shape.marks.map(({ prefab }) => prefab)).toEqual(["multiplayer_portal", "wormhole", "wormhole", "spiderden", "pigking"]);
     });
 
+    it("marks two different ones of a prefab on a route as two stops", () => {
+        const [first, second] = [at("nightsword", 100, 400), at("nightsword", 100, 300, 1)];
+        const shape = witnessShape({
+            section: "routes",
+            index: 0,
+            ok: true,
+            length: 160,
+            stops: [PORTAL, first, second],
+            legs: [
+                { from: PORTAL, to: first, distance: 60, wormholes: [] },
+                { from: first, to: second, distance: 100, wormholes: [] }
+            ]
+        });
+        expect(shape.marks.map(({ prefab, at }) => [prefab, at.z])).toEqual([["multiplayer_portal", 400], ["nightsword", 400], ["nightsword", 300]]);
+        expect(shape.segments.map(({ from, to }) => [from.z, to.z])).toEqual([[400, 400], [400, 300]]);
+    });
+
+    it("walks out from and back to a stop a route returns to, marking it once", () => {
+        const [queen, cane] = [at("beequeenhive", 100, 400), at("cane", 100, 300)];
+        const shape = witnessShape({
+            section: "routes",
+            index: 0,
+            ok: true,
+            length: 260,
+            stops: [PORTAL, queen, cane, queen],
+            legs: [
+                { from: PORTAL, to: queen, distance: 60, wormholes: [] },
+                { from: queen, to: cane, distance: 100, wormholes: [] },
+                { from: cane, to: queen, distance: 100, wormholes: [] }
+            ]
+        });
+        expect(shape.marks.map(({ prefab }) => prefab)).toEqual(["multiplayer_portal", "beequeenhive", "cane"]);
+        expect(shape.segments.map(({ from, to }) => [from.x, from.z, to.x, to.z])).toEqual([
+            [40, 400, 100, 400],
+            [100, 400, 100, 300],
+            [100, 300, 100, 400]
+        ]);
+    });
+
     it("marks a count's instances, and links each to the one it's near", () => {
         const [first, second, third] = [at("beefalo", 85, -382), at("beefalo", 90, -377, 10), at("beefalo", 102, -397, 1)];
         const shape = witnessShape({

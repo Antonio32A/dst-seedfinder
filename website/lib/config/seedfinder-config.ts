@@ -120,9 +120,20 @@ export interface BridgeRule {
     max?: number;
 }
 
+/** A route stop that goes back to the one picked for the `visit` stop at this index. */
+export interface BackTo {
+    back_to: number;
+}
+
+export type RouteVisit = PrefabSet | BackTo;
+
+/**
+ * No instance is used twice: stops, and a stop and the start or end, that share a prefab are different ones of it.
+ * Only `to` may be the instance the route started from.
+ */
 export interface RouteRule extends TravelFields {
     from: PrefabSet;
-    visit: PrefabSet[];
+    visit: RouteVisit[];
     to?: PrefabSet;
     max: number;
     order?: RouteOrder;
