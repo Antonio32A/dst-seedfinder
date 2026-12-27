@@ -298,7 +298,7 @@ def blend_map(got: Array<U32> & Array<U32>, +w: U32, +h: U32, +l: Levels, +out: 
   blurred(source_go(U32.to_nat(n), (cells, lut_fill(o, lut, l)), 0, src_base(n), lut), w, h, out)
 
 def blank(+size: U32) -> Array<U32>:
-  Grid.alloc(Grid.depth_for(24n, size, 0n, 1), 0)
+  Grid.alloc(Grid.depth_for(25n, size, 0n, 1), 0)
 
 def maps_done(got: Array<U32> & Array<U32>, +w: U32, +h: U32) -> Grid.Grid & Array<U32>:
   (cells, o) = got

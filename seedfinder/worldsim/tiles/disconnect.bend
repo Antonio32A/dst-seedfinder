@@ -123,7 +123,7 @@ def detect(g: Grid.Grid, +start_x: U32, +start_y: U32) -> Grid.Grid & U32:
   match g:
     case Grid.Grid{cells, +width, +height}:
       +size = (width * height : U32)
-      +depth = Grid.depth_for(24n, (size + 1 : U32), 0n, 1)
+      +depth = Grid.depth_for(25n, (size + 1 : U32), 0n, 1)
       swept(drain(U32.to_nat((size + 1 : U32)), flood(cells, Grid.alloc(depth, 0), Grid.alloc(depth, Grid.index(start_x, start_y, width)), 0, 1), width, height), width, height)
 
 # The failure rule of forest_map's Generate: more than floor(width * height * 0.05) disconnected tiles fails the attempt.

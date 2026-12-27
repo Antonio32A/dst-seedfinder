@@ -48,4 +48,4 @@ def small(+windows: Bool, +xs: List<&2, U32>, s: Pcg.Rng) -> Shuffled:
 # Any number of items.
 def large(+windows: Bool, +xs: List<&2, U32>, s: Pcg.Rng) -> Shuffled:
   +n = U32.from_nat(List.length(&2, U32, xs))
-  empty_or(Bool.not(List.is_empty(&2, U32, xs)), xs, s, windows, n, Grid.alloc(Grid.depth_for(24n, n, 0n, 1), 0))
+  empty_or(Bool.not(List.is_empty(&2, U32, xs)), xs, s, windows, n, Grid.alloc(Grid.depth_for(25n, n, 0n, 1), 0))

@@ -28,19 +28,40 @@ def cell(+tile: U32, +flags: U32) -> U32:
 def index(+x: U32, +y: U32, +width: U32) -> U32:
   (y * width + x : U32)
 
-def alloc_big(big: Bool, +fill: U32) -> Array<U32>:
-  match big:
+def alloc_24(fits: Bool, +fill: U32) -> Array<U32>:
+  match fits:
+    case True{}:
+      [fill : U32^24n]
+    case False{}:
+      [fill : U32^25n]
+
+def alloc_23(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
+  match fits:
+    case True{}:
+      [fill : U32^23n]
+    case False{}:
+      alloc_24(Nat.is_le(d, 24n), fill)
+
+def alloc_22(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
+  match fits:
     case True{}:
       [fill : U32^22n]
     case False{}:
+      alloc_23(Nat.is_le(d, 23n), d, fill)
+
+def alloc_20(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
+  match fits:
+    case True{}:
       [fill : U32^20n]
+    case False{}:
+      alloc_22(Nat.is_le(d, 22n), d, fill)
 
 def alloc_19(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
   match fits:
     case True{}:
       [fill : U32^19n]
     case False{}:
-      alloc_big(Nat.is_gt(d, 20n), fill)
+      alloc_20(Nat.is_le(d, 20n), d, fill)
 
 def alloc_18(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
   match fits:
@@ -77,7 +98,7 @@ def depth_for(n: Nat, +count: U32, +d: Nat, +size: U32) -> Nat:
 
 # A width x height map with every cell set to `fill`.
 def new(+width: U32, +height: U32, +fill: U32) -> Grid:
-  Grid{alloc(depth_for(24n, (width * height : U32), 0n, 1), fill), width, height}
+  Grid{alloc(depth_for(25n, (width * height : U32), 0n, 1), fill), width, height}
 
 def got_cell(got: Array<U32> & U32, +width: U32, +height: U32) -> Grid & U32:
   (cells, +v) = got
@@ -114,7 +135,7 @@ def copied(g: Grid) -> Grid & Grid:
   match g:
     case Grid{cells, +width, +height}:
       +n = (width * height : U32)
-      copied_of(copy_loop(U32.to_nat(n), cells[0], 0, alloc(depth_for(24n, n, 0n, 1), 0)), width, height)
+      copied_of(copy_loop(U32.to_nat(n), cells[0], 0, alloc(depth_for(25n, n, 0n, 1), 0)), width, height)
 
 def size(g: Grid) -> Grid & U32:
   match g:

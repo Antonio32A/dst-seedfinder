@@ -20,6 +20,7 @@ import ./laws/gen_and_search.bend as LawsGenAndSearch
 import ./laws/islands.bend as LawsIslands
 import ./laws/islands_cut_off.bend as LawsIslandsCutOff
 import ./laws/kk.bend as LawsKK
+import ./laws/large_map.bend as LawsLargeMap
 import ./laws/lua_stl_storygen.bend as LawsLuaStlStorygen
 import ./laws/maze_layout_four_way.bend as LawsMazeLayoutFourWay
 import ./laws/maze_layout_l_south.bend as LawsMazeLayoutLSouth

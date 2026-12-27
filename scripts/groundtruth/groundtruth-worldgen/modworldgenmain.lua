@@ -218,7 +218,7 @@ math.random = function(...)
     return raw_random(...)
 end
 
-local STREAM_SCAN_LIMIT = 4000000
+local STREAM_SCAN_LIMIT = 100000000
 
 -- Steps since the last math.randomseed, engine draws included (`draws` counts only Lua calls): reads the next three
 -- outputs, finds them by replaying the stream from the seed, and restores the stream to that position.
@@ -234,7 +234,7 @@ local function stream_position()
         a, b, c = b, c, raw_random()
         position = position + 1
         if position > STREAM_SCAN_LIMIT then
-            return nil
+            error("the stream position is past STREAM_SCAN_LIMIT, so the stream cannot be restored")
         end
     end
     raw_randomseed(seed_args[1], seed_args[2], seed_args[3])

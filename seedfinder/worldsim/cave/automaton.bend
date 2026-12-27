@@ -21,7 +21,7 @@ type Painted is Type:
   Painted{grid: Grid.Grid, rng: Pcg.Rng}
 
 def new_cells(+w: U32, +h: U32) -> Array<U32>:
-  Grid.alloc(Grid.depth_for(24n, (w * h : U32), 0n, 1), 0)
+  Grid.alloc(Grid.depth_for(25n, (w * h : U32), 0n, 1), 0)
 
 def neighbour_step(ok: Bool, got: Array<U32> & U32, +m: U32) -> Array<U32> & U32:
   match ok:

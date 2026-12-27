@@ -59,24 +59,12 @@ def site_area(+s: Sites, +site: U32) -> U32:
 def barren() -> U32:
   TileGroupsData.tile_road()
 
-def packed(+p: U32, +k: U32) -> U32:
-  (SiteTiles.unpack_x(p) .|. (SiteTiles.unpack_y(p) << 10n) .|. (k << 20n) : U32)
-
-def shuffled_x(+v: U32) -> U32:
-  (v .&. 1023 : U32)
-
-def shuffled_y(+v: U32) -> U32:
-  ((v >> 10n) .&. 1023 : U32)
-
-def shuffled_src(+v: U32) -> U32:
-  (v >> 20n : U32)
-
 def fill(pts: List<&2, U32>, items: Array<U32>, +k: U32) -> Array<U32>:
   match pts:
     case Nil{}:
       items
     case Con{+p, rest}:
-      items[k] <- packed(p, k)
+      items[k] <- p
       fill(rest, items, (k + 1 : U32))
 
 def scratch() -> Array<U32>:
@@ -112,7 +100,7 @@ def fill_counted(pts: List<&2, U32>, items: Array<U32>, +k: U32) -> Array<U32> &
     case Nil{}:
       (items, k)
     case Con{+p, rest}:
-      items[k] <- packed(p, k)
+      items[k] <- p
       fill_counted(rest, items, (k + 1 : U32))
 
 def shuffled_filled(+windows: Bool, got: Array<U32> & U32, rng: Pcg.Rng) -> (List<&2, U32> & Pcg.Rng) & U32:
@@ -155,8 +143,8 @@ def filter_loop(pts: List<&2, U32>, got: Grid.Grid & U32, +x: U32, +y: U32, +pen
       (g, List.reverse(&2, Pt, keep_point(pending && usable(cell), x, y, cell, acc)))
     case Con{+v, rest}:
       (g, +cell) = got
-      +vx = shuffled_x(v)
-      +vy = shuffled_y(v)
+      +vx = SiteTiles.unpack_x(v)
+      +vy = SiteTiles.unpack_y(v)
       filter_loop(rest, point_at(in_bounds(vx, vy, w, h), g, vx, vy, w), vx, vy, True{}, w, h,
         keep_point(pending && usable(cell), x, y, cell, acc))
 
@@ -184,8 +172,8 @@ def keep_back(n: Nat, got: Array<U32> & U32, ga: Grid.Grid & List<&2, Pt>, +k: U
     case 1n+p:
       (items, +v) = got
       (g, acc) = ga
-      +vx = shuffled_x(v)
-      +vy = shuffled_y(v)
+      +vx = SiteTiles.unpack_x(v)
+      +vy = SiteTiles.unpack_y(v)
       keep_back(p, items[(k - 1 : U32)], keep_one(point_at(in_bounds(vx, vy, w, h), g, vx, vy, w), vx, vy, acc), (k - 1 : U32), w, h)
 
 def order_if(on: Bool, items: Array<U32>, +n: U32) -> Array<U32> & List<&2, U32>:
@@ -499,8 +487,8 @@ type Square is Data:
   Square{x0: U32, x1: U32, y0: U32, y1: U32}
 
 def square_of(+v: U32, +size: F32) -> Square:
-  +x = shuffled_x(v)
-  +y = shuffled_y(v)
+  +x = SiteTiles.unpack_x(v)
+  +y = SiteTiles.unpack_y(v)
   Square{corner(x, size), far_corner(x, size), corner(y, size), far_corner(y, size)}
 
 def outside(+q: Square, +w: U32, +h: U32) -> Bool:
@@ -571,7 +559,7 @@ def candidate_started(got: Grid.Grid & Bool, +v: U32, +ask: Ask, +ground: List<&
 def candidate(g: Grid.Grid, +v: U32, +ask: Ask, +ground: List<&2, U32>) -> Try:
   match g:
     case Grid.Grid{cells, +w, +h}:
-      candidate_started(start_ok(Grid.get(Grid.Grid{cells, w, h}, Grid.index(shuffled_x(v), shuffled_y(v), w)), ask), v, ask, ground)
+      candidate_started(start_ok(Grid.get(Grid.Grid{cells, w, h}, Grid.index(SiteTiles.unpack_x(v), SiteTiles.unpack_y(v), w)), ask), v, ask, ground)
 
 def reserve_loop(cands: List<&2, U32>, t: Try, +ask: Ask, +ground: List<&2, U32>) -> Try:
   match cands:

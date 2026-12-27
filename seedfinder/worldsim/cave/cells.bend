@@ -21,7 +21,7 @@ def index(+x: U32, +y: U32, +w: U32) -> U32:
 
 # An array of at least w * h cells, all `fill`.
 def new(+w: U32, +h: U32, +fill: U32) -> Array<U32>:
-  Grid.alloc(Grid.depth_for(24n, (w * h : U32), 0n, 1), fill)
+  Grid.alloc(Grid.depth_for(25n, (w * h : U32), 0n, 1), fill)
 
 def set_lo_got(got: Array<U32> & U32, +i: U32, +lo: U32) -> Array<U32>:
   (cells, +c) = got

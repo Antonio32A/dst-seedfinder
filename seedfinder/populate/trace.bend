@@ -6,6 +6,7 @@ import ../trace/canon.bend as Canon
 import ../data/strings.bend as Strings
 import ../worldsim/grid.bend as Grid
 import ../worldsim/points.bend as Points
+import ../worldsim/tiles/sitetiles.bend as SiteTiles
 import ../worldsim/tiles/table.bend as TileTable
 import ../worldsim/tiles/world.bend as TileWorld
 import ../worldsim/tiles/input.bend as TileInput
@@ -59,7 +60,7 @@ def perm_lines(xs: List<&2, U32>, +a: String, +i: U32, +k: U32) -> List<&2, Stri
     case Nil{}:
       Nil{}
     case Con{+v, rest}:
-      Canon.record("gpfs_perm", [Canon.field("a", a), Canon.number("i", i), Canon.number("k", k), Canon.number("src", Points.shuffled_src(v))])
+      Canon.record("gpfs_perm", [Canon.field("a", a), Canon.number("i", i), Canon.number("k", k), Canon.number("x", SiteTiles.unpack_x(v)), Canon.number("y", SiteTiles.unpack_y(v))])
         <> perm_lines(rest, a, i, (k + 1 : U32))
 
 def pt_lines(xs: List<&2, Points.Pt>, +a: String, +i: U32, +k: U32) -> List<&2, String>:

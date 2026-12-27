@@ -23,7 +23,7 @@ def size(+g: Geo) -> U32:
       (h * ww : U32)
 
 def blank(+n: U32) -> Array<U32>:
-  Grid.alloc(Grid.depth_for(24n, n, 0n, 1), 0)
+  Grid.alloc(Grid.depth_for(25n, n, 0n, 1), 0)
 
 # An array for k planes, all clear.
 def arena(+g: Geo, +k: U32) -> Array<U32>:

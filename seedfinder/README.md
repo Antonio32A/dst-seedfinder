@@ -34,7 +34,8 @@ scripts/proof.sh -j 3                              # the laws (LAWS.bend, laws/)
 - The website's build copies `build/wasm/`, so build wasm first.
 - `wasm-single` runs on the caller's thread (no Web Workers, no SharedArrayBuffer) in growable memory: 102 to 105 MB a
   world with its 80 MB corpus (`BUILD_CORPUS_MB`; 76 is the least that dumps every tested world, though only the
-  windows forest of seed 59233 needs over 36). Give it its precompiled `WebAssembly.Module` through the factory's `instantiateWasm`, and a fresh instance per run.
+  windows forest of seed 59233 needs over 36). A seed with a failed attempt on an oversized map (the windows forest of
+  440560, 1210 tiles wide) needs between 96 and 112 MB of corpus and exits with an out of memory error. Give it its precompiled `WebAssembly.Module` through the factory's `instantiateWasm`, and a fresh instance per run.
 
 Keep in mind that these binaries may not be portable, so you may have to rebuild it on the system.
 
