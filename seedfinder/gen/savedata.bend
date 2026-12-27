@@ -202,7 +202,8 @@ def world_of_groups(+build: Builds.Build, gr: Grouped, +seed: U32, +w: U32, +pac
 
 def grouped(+build: Builds.Build, got: Array<U32> & Array<List<&2, OceanEnts.Ent>>, +windows: Bool) -> Grouped:
   (_, a) = got
-  groups_loop(build, List.length(&2, U32, GenTagsData.vocab_prefab_sids(build)), Array.swap(List<&2, OceanEnts.Ent>, a, 0, Nil{}), 0, windows, Nil{}, Nil{})
+  +prefabs = GenTagsData.vocab_prefab_sids(build)
+  groups_loop(build, List.length(&2, U32, prefabs), Array.swap(List<&2, OceanEnts.Ent>, a, 0, Nil{}), 0, windows, Nil{}, Nil{})
 
 # The filters' world of a generated world (the seed's world attempt on the platform).
 def world(+build: Builds.Build, +seed: U32, +windows: Bool, final: GenJob.Final) -> FilterWorld.World:

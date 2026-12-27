@@ -24,9 +24,15 @@ def neighbours(+w: TileWorld.World, +v: U32) -> List<&2, U32>:
     case TileWorld.World{_, _, _, _, _, +adjacency, _, _, _}:
       TileTable.at(~List<&2, U32>, adjacency, v)
 
+# Whether v is one of the targets the table lists for u.
+def has_target(+targets: TileTable.Tree<List<&2, U32>>, +u: U32, +v: U32) -> Bool:
+  TileTable.read_at(~List<&2, U32>, ~U32, ~Bool, ~(vs => target => contains(vs, target)), targets, u, v)
+
 # GraphAdjacent(u, v): v is a target of one of u's out-edges.
 def adjacent(+w: TileWorld.World, +u: U32, +v: U32) -> Bool:
-  Bool.not(TileWorld.is_none(v)) && contains(neighbours(w, u), v)
+  match w:
+    case TileWorld.World{_, _, _, _, _, +adjacency, _, _, _}:
+      Bool.not(TileWorld.is_none(v)) && has_target(adjacency, u, v)
 
 def is_blank_or_random(+n: TileWorld.Node) -> Bool:
   match n:
@@ -118,14 +124,16 @@ def through_j(hit: Bool, +w: TileWorld.World, +i: U32, +j: U32, +a: TileWorld.No
     case True{}:
       True{}
     case False{}:
-      through_parents(any_adjacent_or_same(w, i, a, neighbours(w, j)), w, i, j, a, b)
+      +vs = neighbours(w, j)
+      through_parents(any_adjacent_or_same(w, i, a, vs), w, i, j, a, b)
 
 def through_i(hit: Bool, +w: TileWorld.World, +i: U32, +j: U32, +a: TileWorld.Node, +b: TileWorld.Node) -> Bool:
   match hit:
     case True{}:
       True{}
     case False{}:
-      through_j(any_same_task(w, b, neighbours(w, i)), w, i, j, a, b)
+      +vs = neighbours(w, i)
+      through_j(any_same_task(w, b, vs), w, i, j, a, b)
 
 # SharesTaskThroughGraph(i, j) for the sites i and j (each test only runs when the ones before it failed).
 def shares_task(+w: TileWorld.World, +i: U32, +j: U32) -> Bool:

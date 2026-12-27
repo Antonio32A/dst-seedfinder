@@ -102,7 +102,8 @@ def noted_node(got: PopulateState.Land & Pcg.Rng, +node: U32, +before: Pcg.Rng) 
 def ground_node(+build: Builds.Build, +c: PopulateState.Ctx, +node: U32, l: PopulateState.Land) -> PopulateState.Land:
   match l:
     case PopulateState.Land{g, +rng, +ents, +events}:
-      noted_node(PopulateState.rng_of(ground_body(build, PopulateNodes.has_contents(build, PopulateState.story_of(c), node), PopulateState.Land{g, rng, ents, events}, c, node)), node, rng)
+      +s = PopulateState.story_of(c)
+      noted_node(PopulateState.rng_of(ground_body(build, PopulateNodes.has_contents(build, s, node), PopulateState.Land{g, rng, ents, events}, c, node)), node, rng)
 
 def ground_loop(+build: Builds.Build, nodes: List<&2, U32>, l: PopulateState.Land, +c: PopulateState.Ctx) -> PopulateState.Land:
   match nodes:

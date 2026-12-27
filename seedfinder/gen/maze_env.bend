@@ -1,5 +1,6 @@
 import Base
 import ../rng/pcg.bend as Pcg
+import ../storygen/catalog.bend as StoryCatalog
 import ../storygen/graph.bend as StoryGraph
 import ../worldsim/grid.bend as Grid
 import ../worldsim/tiles/world.bend as TileWorld
@@ -53,6 +54,12 @@ def story_of(+e: Env) -> StoryGraph.St:
   match e:
     case Env{_, _, +s, _, _, _, _}:
       s
+
+# The cave task of the story's graph g.
+def task_of(+e: Env, +g: U32) -> U32:
+  match e:
+    case Env{_, _, +s, _, _, _, _}:
+      StoryCatalog.cave_task(StoryGraph.gf(s, g, StoryGraph.g_part()))
 
 def links_of(+e: Env) -> List<&2, MazeTags.Link>:
   match e:

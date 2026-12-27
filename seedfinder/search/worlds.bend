@@ -471,11 +471,12 @@ def hunt(+build: Builds.Build, fuel: Nat, h: Hunt, +ctx: Ctx, +pace: Pace) -> IO
       do IO<Unit>:
         reads : List<&2, Read> <- read_batch(List.take(&2, U32, pending, batch_size()), ctx_dir(ctx), Builds.number(build), Nil{})
         +batch : Batch <- judged_batch(build, ctx_timings(ctx), reads, pace, ctx)
-        +f : Folded = folded(batch_judged(batch), Hunt{next, left, scanned, found, hits, 0, missing, List.drop(&2, U32, pending, batch_size())}, ctx, Nil{})
+        +judged : List<&2, Judged> = batch_judged(batch)
+        +f : Folded = folded(judged, Hunt{next, left, scanned, found, hits, 0, missing, List.drop(&2, U32, pending, batch_size())}, ctx, Nil{})
         print_lines(json_of(ctx), folded_lines(f))
         +now : Nat <- IO.now()
         +after : Hunt = timed(folded_hunt(f), now, ctx)
-        +p : Pace <- paced(batch_pace(batch), List.length(&2, Judged, batch_judged(batch)), after, now, ctx)
+        +p : Pace <- paced(batch_pace(batch), List.length(&2, Judged, judged), after, now, ctx)
         hunt(build, k, after, ctx, p)
     case 1n+k Hunt{+next, +left, +scanned, +found, +hits, 0, +missing, Nil{}}:
       +h = {Hunt{next, left, scanned, found, hits, 0, missing, Nil{}} : Hunt}

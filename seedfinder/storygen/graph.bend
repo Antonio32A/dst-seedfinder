@@ -293,7 +293,9 @@ def log_of(+s: St) -> List<&2, Ev>:
       log
 
 def get(+s: St, +slot: U32) -> U32:
-  StoryMem.get(mem_of(s), slot)
+  match s:
+    case St{+m, _, _}:
+      StoryMem.get(m, slot)
 
 def put(+s: St, +slot: U32, +v: U32) -> St:
   match s:

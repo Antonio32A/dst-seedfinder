@@ -306,14 +306,12 @@ def signed(+u: U32) -> U32:
   (u + ((u >> 19n) * 4293918720 : U32) : U32)
 
 # Units j (high half) and j + 1 (low half) as one U32.
-def word(xs: List<&2, U32>, +j: U32) -> U32:
-  +rest = drop(xs, j)
-  ((at(rest, 0) << 16n) .|. at(rest, 1) : U32)
+def word(+xs: List<&2, U32>, +j: U32) -> U32:
+  ((at(xs, j) << 16n) .|. at(xs, (j + 1 : U32)) : U32)
 
 # Units j .. j + 3 as the (hi, lo) words of an f64.
-def f64(xs: List<&2, U32>, +j: U32) -> U32 & U32:
-  +rest = drop(xs, j)
-  (((at(rest, 0) << 16n) .|. at(rest, 1) : U32), ((at(rest, 2) << 16n) .|. at(rest, 3) : U32))
+def f64(+xs: List<&2, U32>, +j: U32) -> U32 & U32:
+  (word(xs, j), word(xs, (j + 2 : U32)))
 
 def text_go(n: Nat, xs: List<&2, U32>) -> String:
   match n xs:

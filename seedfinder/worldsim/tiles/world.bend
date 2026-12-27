@@ -52,7 +52,19 @@ def node_of(s: Site) -> Node:
       n
 
 def node(+w: World, +i: U32) -> Node:
-  node_of(site(w, i))
+  match w:
+    case World{_, _, _, _, +site_at, _, _, _, _}:
+      TileTable.read_at(~Site, ~Unit, ~Node, ~(s => _ => node_of(s)), site_at, i, Unit{})
+
+def position_of(s: Site) -> Point:
+  match s:
+    case Site{_, +x, +y, _, _, _}:
+      Point{x, y}
+
+def position(+w: World, +i: U32) -> Point:
+  match w:
+    case World{_, _, _, _, +site_at, _, _, _, _}:
+      TileTable.read_at(~Site, ~Unit, ~Point, ~(s => _ => position_of(s)), site_at, i, Unit{})
 
 def count(+w: World) -> U32:
   match w:

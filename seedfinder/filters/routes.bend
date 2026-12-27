@@ -685,7 +685,8 @@ def rowed_column(next: List<&2, U32>, +paths: List<&2, Path>, +search: Search, +
     case Nil{}:
       Nil{}
     case Con{+k, rest}:
-      List.append(&2, Metric.Relaxed, combined(List.length(&2, Anchor.Point, stop_points(places, k)), path_costs(paths), path_rows(paths, rows, row_stop(search, k)), search_bound(search)),
+      +points = stop_points(places, k)
+      List.append(&2, Metric.Relaxed, combined(List.length(&2, Anchor.Point, points), path_costs(paths), path_rows(paths, rows, row_stop(search, k)), search_bound(search)),
         rowed_column(rest, paths, search, places, rows))
 
 def rowed_columns(classes: List<&2, Class>, +next: List<&2, U32>, +search: Search, +places: List<&2, List<&2, Anchor.Point>>, +rows: List<&2, Row>) -> List<&2, List<&2, Metric.Relaxed>>:

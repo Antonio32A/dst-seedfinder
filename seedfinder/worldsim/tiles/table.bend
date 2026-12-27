@@ -6,20 +6,25 @@ type Tree<-A: Data> is Data:
   Leaf{value: A}
   Fork{lo: Tree<A>, hi: Tree<A>}
 
-def look(~A: Data, t: Tree<A>, +i: U32, b: Bool) -> A:
+def look(~A: Data, ~K: Data, ~R: Data, ~read: A -> K -> R, t: Tree<A>, +i: U32, b: Bool, +key: K) -> R:
   match t:
     case Leaf{+v}:
-      v
+      read(v, key)
     case Fork{lo, hi}:
       match b:
         case True{}:
-          look(~A, hi, (i >> 1n : U32), U32.is_eq((i .&. 1 : U32), 1))
+          look(~A, ~K, ~R, ~read, hi, (i >> 1n : U32), U32.is_eq((i .&. 1 : U32), 1), key)
         case False{}:
-          look(~A, lo, (i >> 1n : U32), U32.is_eq((i .&. 1 : U32), 1))
+          look(~A, ~K, ~R, ~read, lo, (i >> 1n : U32), U32.is_eq((i .&. 1 : U32), 1), key)
+
+# read(entry i, key), for a result of words only: the lookup then borrows the table and the entry, where `at` counts
+# every level of the walk when the entry is boxed. An index past the built entries reads what `at` answers there.
+def read_at(~A: Data, ~K: Data, ~R: Data, ~read: A -> K -> R, +t: Tree<A>, +i: U32, +key: K) -> R:
+  look(~A, ~K, ~R, ~read, t, (i >> 1n : U32), U32.is_eq((i .&. 1 : U32), 1), key)
 
 # Entry i; an index past the built entries answers the fill value or an arbitrary entry.
 def at(~A: Data, +t: Tree<A>, +i: U32) -> A:
-  look(~A, t, (i >> 1n : U32), U32.is_eq((i .&. 1 : U32), 1))
+  read_at(~A, ~Unit, ~A, ~(entry => _ => entry), t, i, Unit{})
 
 def pick_loop(~A: Data, xs: List<&2, A>, take: Bool, acc: List<&2, A>) -> List<&2, A>:
   match xs:

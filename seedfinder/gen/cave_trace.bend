@@ -236,7 +236,7 @@ def meta_task(+build: Builds.Build, t: MzTr, +e: MazeEnv.Env, +rc: Rc, +g: U32) 
       match p:
         case MazeEnv.Pass{grid, +rng, ents, marks}:
           +members = MazeTags.nodes(build, MazeEnv.story_of(e), "Maze", g)
-          meta_mapped(build, WorldCaveMaze.meta_maze(MazeEnv.windows_of(e), CaveStory.task_maze_size(build, StoryCatalog.cave_task(StoryGraph.gf(MazeEnv.story_of(e), g, StoryGraph.g_part()))),
+          meta_mapped(build, WorldCaveMaze.meta_maze(MazeEnv.windows_of(e), CaveStory.task_maze_size(build, MazeEnv.task_of(e, g)),
             MazeEnv.node_sites(members, e), rng), e, rc, k, g, members, grid, rng, ents, marks, lines)
 
 def labyrinth_loop(+build: Builds.Build, tasks: List<&2, U32>, t: MzTr, +e: MazeEnv.Env, +rc: Rc) -> MzTr:

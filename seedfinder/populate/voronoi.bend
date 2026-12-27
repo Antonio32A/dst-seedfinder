@@ -1,7 +1,6 @@
 import Base
 import ../rng/pcg.bend as Pcg
 import ../lua/math_random.bend as MathRandom
-import ../f64/repr.bend as F64Repr
 import ../data/blob.bend as Blob
 import ../data/distribute.bend as Distribute
 import ../data/rooms.bend as Rooms
@@ -210,6 +209,13 @@ def distribute_pick(got: U32 & Pcg.Rng, l: PopulateState.Land, +c: PopulateState
 type Cached is Data:
   Cached{tile: U32, items: PopulateCounts.Prepared}
 
+def head_is(xs: List<&2, Cached>, +tile: U32) -> Bool:
+  match xs:
+    case Nil{}:
+      False{}
+    case Con{Cached{+t, _}, _}:
+      U32.is_eq(t, tile)
+
 def cache_hit(xs: List<&2, Cached>, +tile: U32) -> Bool:
   match xs:
     case Nil{}:
@@ -217,12 +223,17 @@ def cache_hit(xs: List<&2, Cached>, +tile: U32) -> Bool:
     case Con{Cached{+t, _}, rest}:
       U32.is_eq(t, tile) || cache_hit(rest, tile)
 
-def cache_get(xs: List<&2, Cached>, +tile: U32) -> PopulateCounts.Prepared:
+# pickspawnprefab on the cached items of `tile`; `found`: they are the head's.
+def cache_pick(xs: List<&2, Cached>, found: Bool, +tile: U32, rng: Pcg.Rng) -> U32 & Pcg.Rng:
   match xs:
     case Nil{}:
-      PopulateCounts.Prepared{Nil{}, F64Repr.zero()}
-    case Con{Cached{+t, +p}, rest}:
-      Bool.pick(PopulateCounts.Prepared, U32.is_eq(t, tile), p, cache_get(rest, tile))
+      (4294967295, rng)
+    case Con{Cached{_, +p}, +rest}:
+      match found:
+        case True{}:
+          PopulateCounts.pick_prepared(p, rng)
+        case False{}:
+          cache_pick(rest, head_is(rest, tile), tile, rng)
 
 def cache_with(+build: Builds.Build, hit: Bool, +cache: List<&2, Cached>, +variant: U32, +tile: U32) -> List<&2, Cached>:
   match hit:
@@ -237,7 +248,8 @@ type Spread is Type:
 def distribute_cached(l: PopulateState.Land, +kept: List<&2, Cached>, +c: PopulateState.Ctx, +pt: Points.Pt, +data: List<&2, PopulateNodes.Count>) -> Spread:
   match l:
     case PopulateState.Land{g, +rng, +ents, +events}:
-      Spread{distribute_pick(PopulateCounts.pick_prepared(cache_get(kept, point_tile(pt)), rng), PopulateState.Land{g, rng, ents, events}, c, pt, data), kept}
+      +tile = point_tile(pt)
+      Spread{distribute_pick(cache_pick(kept, head_is(kept, tile), tile, rng), PopulateState.Land{g, rng, ents, events}, c, pt, data), kept}
 
 def distribute_try(+build: Builds.Build, hit: Bool, l: PopulateState.Land, +cache: List<&2, Cached>, +c: PopulateState.Ctx, +variant: U32, +pt: Points.Pt, +data: List<&2, PopulateNodes.Count>) -> Spread:
   match hit:
@@ -281,7 +293,8 @@ def distribute_if(+build: Builds.Build, go: Bool, l: PopulateState.Land, +pts: L
     case True{}:
       match l:
         case PopulateState.Land{g, +rng, +ents, +events}:
-          +row = Distribute.cases(build, PopulateNodes.row(build, PopulateState.story_of(c), node))
+          +s = PopulateState.story_of(c)
+          +row = Distribute.cases(build, PopulateNodes.row(build, s, node))
           distribute_resolved(build, resolve(U32.to_nat(Blob.at(row, 0)), Blob.drop(row, 1), 0, (0, rng), 0, False{}), PopulateState.Land{g, rng, ents, events}, c, node, pts)
 
 def distribute(+build: Builds.Build, on: Bool, w: Walk, +c: PopulateState.Ctx, +node: U32) -> PopulateState.Land:

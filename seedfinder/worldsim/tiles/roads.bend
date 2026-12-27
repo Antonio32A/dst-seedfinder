@@ -371,7 +371,7 @@ def road_along(ok: Bool, +path: List<&2, U32>, +w: TileWorld.World, +conns: Tile
     case False{}:
       Nil{}
     case True{}:
-      List.append(&2, TileWorld.Point, path_links(path, w, conns), [TileConnect.site_point(w, last_or(path, 0))])
+      List.append(&2, TileWorld.Point, path_links(path, w, conns), [TileWorld.position(w, last_or(path, 0))])
 
 def road_of_path(+path: List<&2, U32>, +w: TileWorld.World, +isl: TileConnect.Islands) -> List<&2, TileWorld.Point>:
   +labels = labels_tree(isl)
@@ -422,8 +422,8 @@ def road_segments(edges: List<&2, TileWorld.Edge>, +w: TileWorld.World, +labels:
       +na = TileWorld.node(w, a)
       +nb = TileWorld.node(w, b)
       +kept = TileConnect.non_blank(w, TileWorld.Edge{a, b}) && (U32.is_eq(TileTable.at(~U32, labels, a), TileTable.at(~U32, labels, b)) || TileConnect.forced(w, TileWorld.Edge{a, b}))
-      +pa = TileConnect.site_point(w, a)
-      +pb = TileConnect.site_point(w, b)
+      +pa = TileWorld.position(w, a)
+      +pb = TileWorld.position(w, b)
       +on_pig = Nat.is_ge(List.length(&2, TileWorld.Point, pig), 2n) && has_segment(pig, pa, pb)
       segment_keep(kept && Bool.not(poison(na) || poison(nb)) && Bool.not(on_pig), [pa, pb], road_segments(rest, w, labels, pig))
 

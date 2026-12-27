@@ -1,5 +1,6 @@
 import Base
 import ../worldsim/tiles/table.bend as TileTable
+import ../worldsim/tiles/topology.bend as TileTopology
 import ../gen/graph.bend as GenGraph
 import ../gen/world.bend as GenWorld
 import ../worldsim/tiles/world.bend as TileWorld
@@ -43,6 +44,38 @@ law gen_clear_node_links:
   {GenGraph.cleared([GenGraph.Link{0, 1}, GenGraph.Link{2, 0}, GenGraph.Link{1, 2}], TileTable.from_list(~U32, [0, 0, 1], 0)) == [GenGraph.Link{0, 1}] : List<&2, GenGraph.Link>}
 
 def gen_clear_node_links():
+  {==}
+
+# Reading a table's entry in place answers what reading the entry that `at` hands out does, for every table and index.
+def target_read(targets: List<&2, U32>, target: U32) -> Bool:
+  TileTopology.contains(targets, target)
+
+law gen_table_read_in_place:
+  for t: TileTable.Tree<List<&2, U32>>
+  for +i: U32
+  for b: Bool
+  for +v: U32
+  {TileTable.look(~List<&2, U32>, ~U32, ~Bool, ~target_read, t, i, b, v) == target_read(TileTable.look(~List<&2, U32>, ~Unit, ~List<&2, U32>, ~(entry => _ => entry), t, i, b, Unit{}), v) : Bool}
+
+def gen_table_read_in_place(t, i, b, v):
+  match t:
+    case TileTable.Leaf{_}:
+      {==}
+    case TileTable.Fork{lo, hi}:
+      match b:
+        case True{}:
+          gen_table_read_in_place(hi, (i >> 1n : U32), U32.is_eq((i .&. 1 : U32), 1), v)
+        case False{}:
+          gen_table_read_in_place(lo, (i >> 1n : U32), U32.is_eq((i .&. 1 : U32), 1), v)
+
+# Three out-edge lists: vertex 1 has 2 as a target and not 0, and past the table's end the fill (no targets) answers.
+def gen_table_targets() -> TileTable.Tree<List<&2, U32>>:
+  TileTable.from_list(~List<&2, U32>, [[1], [5, 2], [0]], Nil{})
+
+law gen_table_read_entries:
+  {[TileTopology.has_target(gen_table_targets(), 0, 1), TileTopology.has_target(gen_table_targets(), 1, 2), TileTopology.has_target(gen_table_targets(), 1, 0), TileTopology.has_target(gen_table_targets(), 2, 0), TileTopology.has_target(gen_table_targets(), 3, 0)] == [True{}, True{}, False{}, True{}, False{}] : List<&2, Bool>}
+
+def gen_table_read_entries():
   {==}
 
 # Savedata positions as the dump mod prints them, printf("%.2f") on glibc (goldens: Python's '%.2f', the same

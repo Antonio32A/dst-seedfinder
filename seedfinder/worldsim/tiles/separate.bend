@@ -32,11 +32,11 @@ def vertex_distance(+v0: Maybe<&2, TileWorld.DPoint>, +v1: Maybe<&2, TileWorld.D
   +ex = (f32_of(dx_of(a)) - f32_of(dx_of(b)) : F32)
   F32.sqrt((ex * ex + ey * ey : F32))
 
-def site_distance(+sa: TileWorld.Site, +sb: TileWorld.Site) -> F32:
+def site_distance(+sa: TileWorld.Point, +sb: TileWorld.Point) -> F32:
   match sa:
-    case TileWorld.Site{_, +ax, +ay, _, _, _}:
+    case TileWorld.Point{+ax, +ay}:
       match sb:
-        case TileWorld.Site{_, +bx, +by, _, _, _}:
+        case TileWorld.Point{+bx, +by}:
           +dy = (ay - by : F32)
           +dx = (ax - bx : F32)
           F32.sqrt((dx * dx + dy * dy : F32))
@@ -77,7 +77,7 @@ def near_enough(close: Bool, +w: TileWorld.World, +i: U32, +j: U32, +v0: Maybe<&
 def connected(+w: TileWorld.World, +i: U32, +j: U32, +e: TileWorld.VEdge) -> Bool:
   match e:
     case TileWorld.VEdge{_, +v0, +v1, _}:
-      near_enough(Bool.not((40.0 < site_distance(TileWorld.site(w, i), TileWorld.site(w, j)) : F32)), w, i, j, v0, v1)
+      near_enough(Bool.not((40.0 < site_distance(TileWorld.position(w, i), TileWorld.position(w, j)) : F32)), w, i, j, v0, v1)
 
 def apart(to_site: Bool, +w: TileWorld.World, +i: U32, +j: U32, +e: TileWorld.VEdge) -> Bool:
   match to_site:
@@ -124,9 +124,9 @@ def considered_of(to_site: Bool, +w: TileWorld.World, +j: U32) -> Bool:
 # Whether the edge from cell i across `e` is drawn as a wall.
 def is_wall(+w: TileWorld.World, +i: U32, +e: TileWorld.VEdge) -> Bool:
   match e:
-    case TileWorld.VEdge{+j, +v0, +v1, +points}:
+    case TileWorld.VEdge{+j, _, _, _}:
       +to_site = (j < TileWorld.count(w) : U32)
-      wall_considered(considered_of(to_site, w, j), TileWorld.node(w, i), to_site, w, i, j, TileWorld.VEdge{j, v0, v1, points})
+      wall_considered(considered_of(to_site, w, j), TileWorld.node(w, i), to_site, w, i, j, e)
 
 def wall_if(hit: Bool, +e: TileWorld.VEdge, tail: List<&2, List<&2, TileWorld.DPoint>>) -> List<&2, List<&2, TileWorld.DPoint>>:
   match hit:

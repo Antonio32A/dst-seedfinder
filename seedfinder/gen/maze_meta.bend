@@ -9,7 +9,6 @@ import ../data/blob.bend as Blob
 import ../data/cave_story.bend as CaveStory
 import ../data/cave_catalog.bend as CaveCatalog
 import ../storygen/graph.bend as StoryGraph
-import ../storygen/catalog.bend as StoryCatalog
 import ../storygen/order.bend as StoryOrder
 import ../populate/entities.bend as Entities
 import ../worldsim/grid.bend as Grid
@@ -61,7 +60,8 @@ def with_found(+m: Maze, +found: List<&2, WorldCaveMaze.Found>) -> Maze:
   Maze{task_of(m), found, order_of(m), site_of(m), entrances_of(m)}
 
 def count_of(+m: Maze) -> U32:
-  U32.from_nat(List.length(&2, WorldCaveMaze.Found, found_of(m)))
+  +found = found_of(m)
+  U32.from_nat(List.length(&2, WorldCaveMaze.Found, found))
 
 def restored(l: MazePlace.Laid, +marks: List<&2, Pcg.Rng>) -> MazeEnv.Pass:
   match l:
@@ -257,7 +257,7 @@ def centred(+build: Builds.Build, +e: MazeEnv.Env, +task: U32, +found: List<&2, 
 
 def measured(+build: Builds.Build, +e: MazeEnv.Env, +g: U32, +found: List<&2, WorldCaveMaze.Found>, p: MazeEnv.Pass) -> MazeEnv.Pass:
   +entrances = MazeTags.nodes(build, MazeEnv.story_of(e), "MazeEntrance", g)
-  centred(build, e, StoryCatalog.cave_task(StoryGraph.gf(MazeEnv.story_of(e), g, StoryGraph.g_part())), found, entrances,
+  centred(build, e, MazeEnv.task_of(e, g), found, entrances,
     MazeEnv.site_of(e, StoryOrder.nth_or_last(entrances, 0, StoryGraph.none())), p)
 
 def found_pass(+build: Builds.Build, more: Bool, +e: MazeEnv.Env, +g: U32, +found: List<&2, WorldCaveMaze.Found>, p: MazeEnv.Pass) -> MazeEnv.Pass:
@@ -275,7 +275,7 @@ def mapped(+build: Builds.Build, m: WorldCaveMaze.Mapped, +e: MazeEnv.Env, +g: U
 def task_pass(+build: Builds.Build, +e: MazeEnv.Env, +g: U32, p: MazeEnv.Pass) -> MazeEnv.Pass:
   match p:
     case MazeEnv.Pass{grid, +rng, +ents, +marks}:
-      mapped(build, WorldCaveMaze.meta_maze(MazeEnv.windows_of(e), CaveStory.task_maze_size(build, StoryCatalog.cave_task(StoryGraph.gf(MazeEnv.story_of(e), g, StoryGraph.g_part()))),
+      mapped(build, WorldCaveMaze.meta_maze(MazeEnv.windows_of(e), CaveStory.task_maze_size(build, MazeEnv.task_of(e, g)),
         MazeEnv.node_sites(MazeTags.nodes(build, MazeEnv.story_of(e), "Maze", g), e), rng), e, g, grid, rng, ents, marks)
 
 def built_after(got: MazeEnv.Pass & U32, +name: U32, +before: U32, built: List<&2, MazeEnv.Built>) -> MazeEnv.Pass & List<&2, MazeEnv.Built>:
@@ -283,7 +283,7 @@ def built_after(got: MazeEnv.Pass & U32, +name: U32, +before: U32, built: List<&
   (p, MazeEnv.built_with(name, before, after, built))
 
 def maze_name(+build: Builds.Build, +e: MazeEnv.Env, +g: U32) -> U32:
-  MazeEnv.prefab(build, CaveCatalog.task_name(build, StoryCatalog.cave_task(StoryGraph.gf(MazeEnv.story_of(e), g, StoryGraph.g_part()))))
+  MazeEnv.prefab(build, CaveCatalog.task_name(build, MazeEnv.task_of(e, g)))
 
 def task_step(+build: Builds.Build, got: MazeEnv.Pass & U32, +e: MazeEnv.Env, +g: U32, built: List<&2, MazeEnv.Built>) -> MazeEnv.Pass & List<&2, MazeEnv.Built>:
   (q, +before) = got

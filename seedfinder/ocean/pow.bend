@@ -179,13 +179,8 @@ def round_to(+x: F64Word.W128, +keep: U32) -> F64Word.W128:
   +n = bits128(x)
   pick128((n > keep : U32), round_drop(x, (n - keep : U32)), x)
 
-def w128_units(+a: U32, +b: U32, +c: U32, +d: U32, +e: U32, +f: U32, +g: U32, +h: U32) -> F64Word.W128:
-  F64Word.W128{((a << 16n) .|. b : U32), ((c << 16n) .|. d : U32), ((e << 16n) .|. f : U32), ((g << 16n) .|. h : U32)}
-
 def w128_at(+xs: List<&2, U32>, +j: U32) -> F64Word.W128:
-  +rest = Blob.drop(xs, j)
-  w128_units(Blob.at(rest, 0), Blob.at(rest, 1), Blob.at(rest, 2), Blob.at(rest, 3), Blob.at(rest, 4), Blob.at(rest, 5), Blob.at(rest, 6),
-    Blob.at(rest, 7))
+  F64Word.W128{Blob.word(xs, j), Blob.word(xs, (j + 2 : U32)), Blob.word(xs, (j + 4 : U32)), Blob.word(xs, (j + 6 : U32))}
 
 def log_horner(cs: List<&2, F64Word.W128>, +u_neg: Bool, +u: F64Word.W128, +p: F64Word.W128) -> F64Word.W128:
   match cs:

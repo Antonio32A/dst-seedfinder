@@ -22,7 +22,7 @@ def should_connect(+w: TileWorld.World, +i: U32, +j: U32, +e: TileWorld.VEdge, +
   match e:
     case TileWorld.VEdge{_, +v0, +v1, _}:
       Bool.pick(Bool, (TileSeparate.vertex_distance(v0, v1) < 4.0 : F32), linked,
-        (TileSeparate.site_distance(TileWorld.site(w, i), TileWorld.site(w, j)) <= 40.0 : F32) || linked)
+        (TileSeparate.site_distance(TileWorld.position(w, i), TileWorld.position(w, j)) <= 40.0 : F32) || linked)
 
 def reachable_link(+w: TileWorld.World, +i: U32, +j: U32, +e: TileWorld.VEdge) -> Link:
   +adjacent = TileTopology.adjacent(w, i, j)
@@ -47,8 +47,8 @@ def edge_links(+w: TileWorld.World, +i: U32, edges: List<&2, TileWorld.VEdge>) -
       Nil{}
     case Con{+e, rest}:
       match e:
-        case TileWorld.VEdge{+j, +v0, +v1, +pts}:
-          link_if(candidate(w, i, j), w, i, j, TileWorld.VEdge{j, v0, v1, pts}) <> edge_links(w, i, rest)
+        case TileWorld.VEdge{+j, _, _, _}:
+          link_if(candidate(w, i, j), w, i, j, e) <> edge_links(w, i, rest)
 
 def cell_links(+w: TileWorld.World, +c: TileWorld.Cell) -> List<&2, Link>:
   match c:
@@ -325,11 +325,6 @@ def touching_loop(edges: List<&2, TileWorld.Edge>, +w: TileWorld.World, +kind: U
       edge_keep(U32.is_eq(TileTopology.kind_of(TileWorld.node(w, a)), kind) || U32.is_eq(TileTopology.kind_of(TileWorld.node(w, b)), kind), TileWorld.Edge{a, b},
         touching_loop(rest, w, kind))
 
-def position(s: TileWorld.Site) -> TileWorld.Point:
-  match s:
-    case TileWorld.Site{_, +x, +y, _, _, _}:
-      TileWorld.Point{x, y}
-
 def centroid(s: TileWorld.Site) -> TileWorld.Point:
   match s:
     case TileWorld.Site{_, _, _, +cx, +cy, _}:
@@ -340,18 +335,15 @@ def itype_of(+n: TileWorld.Node) -> U32:
     case TileWorld.Node{_, _, +itype, _, _, _, _, _, _, _}:
       itype
 
-def site_point(+w: TileWorld.World, +i: U32) -> TileWorld.Point:
-  position(TileWorld.site(w, i))
-
 # The first point of CellLinePoints(a, ...): the site (EdgeSite), nothing (EdgeEdgeDirect, the EdgeEdge sides,
 # EdgeData), else the centroid.
 def line_start(+s: TileWorld.Site) -> List<&2, TileWorld.Point>:
   +it = itype_of(TileWorld.node_of(s))
-  Bool.pick(List<&2, TileWorld.Point>, U32.is_eq(it, 1), [position(s)],
+  Bool.pick(List<&2, TileWorld.Point>, U32.is_eq(it, 1), [TileWorld.position_of(s)],
     Bool.pick(List<&2, TileWorld.Point>, (it >= 2 : U32) && (it <= 5 : U32), Nil{}, [centroid(s)]))
 
 def anchor(+s: TileWorld.Site) -> TileWorld.Point:
-  Bool.pick(TileWorld.Point, U32.is_eq(itype_of(TileWorld.node_of(s)), 1), position(s), centroid(s))
+  Bool.pick(TileWorld.Point, U32.is_eq(itype_of(TileWorld.node_of(s)), 1), TileWorld.position_of(s), centroid(s))
 
 def midpoint(+last: TileWorld.Point, +to: TileWorld.Point) -> TileWorld.Point:
   match last:
@@ -376,7 +368,7 @@ def line_end(linked: Bool, +start: List<&2, TileWorld.Point>, +to: TileWorld.Poi
 
 # CellLinePoints(a, b) (0x7ecad0): a's start point, then the midpoint towards b's anchor when a connects to b.
 def cell_line_points(+w: TileWorld.World, +conns: TileTable.Tree<List<&2, U32>>, +a: U32, +b: U32) -> List<&2, TileWorld.Point>:
-  line_end(TileTopology.contains(TileTable.at(~List<&2, U32>, conns, a), b), line_start(TileWorld.site(w, a)), anchor(TileWorld.site(w, b)))
+  line_end(TileTopology.has_target(conns, a, b), line_start(TileWorld.site(w, a)), anchor(TileWorld.site(w, b)))
 
 def site_pen(+tile: U32) -> TileLines.Pen:
   TileLines.Pen{tile, False{}, True{}}
@@ -438,8 +430,8 @@ def edge_lines(+w: TileWorld.World, g: Grid.Grid, +a: U32, +b: U32) -> Grid.Grid
   +nb = TileWorld.node(w, b)
   +flags = (TileTopology.flags_of(na) .|. TileTopology.flags_of(nb) : U32)
   +pen = site_pen(TileGroups.validate_ground(TileTopology.tile_of(na)))
-  +p = site_point(w, a)
-  +q = site_point(w, b)
+  +p = TileWorld.position(w, a)
+  +q = TileWorld.position(w, b)
   +thick = U32.is_ne((flags .&. 4 : U32), 0) && U32.is_ne((flags .&. 2 : U32), 0) && U32.is_ne(TileTopology.kind_of(na), 7)
     && U32.is_ne(TileTopology.kind_of(nb), 7)
   plain_if(U32.is_ne(TileTopology.kind_of(na), 1) && U32.is_ne(TileTopology.kind_of(na), 7), thick_if(thick, g, pen, p, q), pen, p, q)
