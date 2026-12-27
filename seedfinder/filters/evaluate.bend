@@ -2,6 +2,9 @@ import Base
 import ./world.bend as FilterWorld
 import ./par.bend as Par
 import ./rules.bend as Rules
+import ./walking.bend as Walking
+import ../f64/repr.bend as F64Repr
+import ../f64/arith.bend as F64Arith
 import ./checks.bend as Checks
 import ./bridges.bend as Bridges
 import ./islands.bend as Islands
@@ -60,19 +63,47 @@ def job_outcome(on: BuildWorld, job: Job) -> Outcome:
     case BuildWorld{+build, +world}:
       run_job(build, world, job)
 
-def is_route(+job: Job) -> Bool:
+def is_route(job: Job) -> Bool:
   match job:
     case JRoute{_, _}:
       True{}
     case _:
       False{}
 
-# The items of the route jobs (`routes`) or of the other jobs, from a list in job order.
-def only(-A: Data, jobs: List<&2, Job>, items: List<&2, A>, +routes: Bool) -> List<&2, A>:
+def looser(+d: F64Repr.F64) -> F64Repr.F64:
+  F64Arith.add(d, F64Repr.from_u32(1))
+
+def looser_max(m: Maybe<&2, F64Repr.F64>) -> Maybe<&2, F64Repr.F64>:
+  match m:
+    case Some{+d}:
+      Some{looser(d)}
+    case None{}:
+      None{}
+
+# The straight job that holds on Walking.floored of every world a walk job holds on (none for the other jobs). Its
+# bounds are 1 unit looser than the walk's exact ones, far more than the rounding of the straight doubles.
+def floor_of(job: Job) -> Maybe<&2, Job>:
+  match job:
+    case JCount{+i, Rules.Count{+prefabs, +min, _, Some{Rules.Near{+near, +within, Rules.Metric{True{}, +links, +caves}}}}}:
+      Some{JCount{i, Rules.Count{prefabs, min, None{}, Some{Rules.Near{near, looser(within), Rules.Metric{False{}, links, caves}}}}}}
+    case JDistance{+i, Rules.Distance{+from, +to, _, +max, Rules.Metric{True{}, +links, +caves}}}:
+      Some{JDistance{i, Rules.Distance{from, to, None{}, looser_max(max), Rules.Metric{False{}, links, caves}}}}
+    case JRoute{+i, Rules.Route{+from, +visit, +to, +max, +fixed, Rules.Metric{True{}, +links, +caves}}}:
+      Some{JRoute{i, Rules.Route{from, visit, to, looser(max), fixed, Rules.Metric{False{}, links, caves}}}}
+    case _:
+      None{}
+
+# Whether a job is a route or walks, which costs far more than any other check.
+def is_slow(job: Job) -> Bool:
+  +candidate = job
+  is_route(candidate) || Maybe.is_some(&2, Job, floor_of(candidate))
+
+# The items of the jobs that `picks` picks (`picked`) or of the other jobs, from a list in job order.
+def only(~picks: Job -> Bool, -A: Data, jobs: List<&2, Job>, items: List<&2, A>, +picked: Bool) -> List<&2, A>:
   match jobs items:
     case Con{+job, js} Con{+item, rest}:
-      +tail = only(A, js, rest, routes)
-      Bool.pick(List<&2, A>, Bool.xor(is_route(job), Bool.not(routes)), item <> tail, tail)
+      +tail = only(~picks, A, js, rest, picked)
+      Bool.pick(List<&2, A>, Bool.xor(picks(job), Bool.not(picked)), item <> tail, tail)
     case _ _:
       Nil{}
 
@@ -83,27 +114,27 @@ def run_each(+build: Builds.Build, jobs: List<&2, Job>, +world: FilterWorld.Worl
     case Con{job, rest}:
       run_job(build, world, job) <> run_each(build, rest, world)
 
-# The items of the route jobs and of the other jobs (as `only` splits them) merged back into job order.
-def in_job_order(-A: Data, jobs: List<&2, Job>, +others: List<&2, A>, +routes: List<&2, A>) -> List<&2, A>:
-  match jobs others routes:
-    case Con{JRoute{_, _}, js} _ Con{+r, rs}:
-      r <> in_job_order(A, js, others, rs)
-    case Con{_, js} Con{+o, os} _:
-      o <> in_job_order(A, js, os, routes)
-    case _ _ _:
+# The items of the picked jobs and of the other jobs (as `only` splits them) merged back into job order.
+def in_job_order(~picks: Job -> Bool, -A: Data, jobs: List<&2, Job>, +others: List<&2, A>, +picked: List<&2, A>) -> List<&2, A>:
+  match jobs:
+    case Nil{}:
       Nil{}
+    case Con{+job, js}:
+      +on = picks(job)
+      List.append(&2, A, List.take(&2, A, Bool.pick(List<&2, A>, on, picked, others), 1n),
+        in_job_order(~picks, A, js, List.drop(&2, A, others, Bool.pick(Nat, on, 0n, 1n)), List.drop(&2, A, picked, Bool.pick(Nat, on, 1n, 0n))))
 
 # The outcomes of the jobs in order: the routes one after the other, since each forks its own Held-Karp stages and a
 # fork inside a forked task would stay on that task's thread, and the other rules spread over one balanced fork tree.
 def parallel_jobs(+build: Builds.Build, +world: FilterWorld.World, +jobs: List<&2, Job>) -> List<&2, Outcome>:
-  in_job_order(Outcome, jobs, Par.map(~Job, ~Outcome, ~BuildWorld, ~job_outcome, BuildWorld{build, world}, only(Job, jobs, jobs, False{})), run_each(build, only(Job, jobs, jobs, True{}), world))
+  in_job_order(~is_route, Outcome, jobs, Par.map(~Job, ~Outcome, ~BuildWorld, ~job_outcome, BuildWorld{build, world}, only(~is_route, Job, jobs, jobs, False{})), run_each(build, only(~is_route, Job, jobs, jobs, True{}), world))
 
 def check_ok(+c: Checks.Check) -> Bool:
   match c:
     case Checks.Check{+ok, _}:
       ok
 
-def job_holds(+build: Builds.Build, +world: FilterWorld.World, job: Job) -> Bool:
+def rule_holds(+build: Builds.Build, +world: FilterWorld.World, job: Job) -> Bool:
   match job:
     case JPlaced{rule}:
       check_ok(Checks.placed(build, world, rule))
@@ -120,6 +151,41 @@ def job_holds(+build: Builds.Build, +world: FilterWorld.World, job: Job) -> Bool
     case JIsland{_, rule}:
       Islands.holds(world, rule)
 
+# A job's rule as the one rule of a filter.
+def job_later(+job: Job) -> Rules.Later:
+  match job:
+    case JPlaced{+rule}:
+      Rules.Later{[rule], Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}}
+    case JCount{_, +rule}:
+      Rules.Later{Nil{}, [rule], Nil{}, Nil{}, Nil{}, Nil{}, Nil{}}
+    case JTiles{_, +rule}:
+      Rules.Later{Nil{}, Nil{}, Nil{}, [rule], Nil{}, Nil{}, Nil{}}
+    case JDistance{_, +rule}:
+      Rules.Later{Nil{}, Nil{}, [rule], Nil{}, Nil{}, Nil{}, Nil{}}
+    case JBridge{_, +rule}:
+      Rules.Later{Nil{}, Nil{}, Nil{}, Nil{}, [rule], Nil{}, Nil{}}
+    case JRoute{_, +rule}:
+      Rules.Later{Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, [rule], Nil{}}
+    case JIsland{_, +rule}:
+      Rules.Later{Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, [rule]}
+
+def floor_holds(floor: Maybe<&2, Job>, +build: Builds.Build, +world: FilterWorld.World) -> Bool:
+  match floor:
+    case Some{+job}:
+      rule_holds(build, Walking.floored(world, Rules.needs(build, [job_later(job)])), job)
+    case None{}:
+      True{}
+
+def holds_on_floor(floor: Bool, +build: Builds.Build, +world: FilterWorld.World, job: Job) -> Bool:
+  match floor:
+    case True{}:
+      rule_holds(build, world, job)
+    case False{}:
+      False{}
+
+def job_holds(+build: Builds.Build, +world: FilterWorld.World, +job: Job) -> Bool:
+  holds_on_floor(floor_holds(floor_of(job), build, world), build, world, job)
+
 def job_verdict(on: BuildWorld, job: Job) -> Bool:
   match on:
     case BuildWorld{+build, +world}:
@@ -132,16 +198,17 @@ def all_true(verdicts: List<&2, Bool>) -> Bool:
     case Con{+ok, rest}:
       ok && all_true(rest)
 
-def routes_hold(+build: Builds.Build, jobs: List<&2, Job>, go: Bool, +world: FilterWorld.World) -> Bool:
-  match jobs go:
+# Whether `ok` and every job holds, checked one after the other up to the first that fails.
+def all_hold(+build: Builds.Build, +world: FilterWorld.World, jobs: List<&2, Job>, ok: Bool) -> Bool:
+  match jobs ok:
     case Con{job, rest} True{}:
-      routes_hold(build, rest, job_holds(build, world, job), world)
+      all_hold(build, world, rest, job_holds(build, world, job))
     case _ _:
-      go
+      ok
 
-# holds(parallel_jobs(world, jobs)), from the verdicts alone.
+# holds(parallel_jobs(world, jobs)), from the verdicts alone: the slow jobs one after the other once all others hold.
 def parallel_holds(+build: Builds.Build, +world: FilterWorld.World, +jobs: List<&2, Job>) -> Bool:
-  routes_hold(build, only(Job, jobs, jobs, True{}), all_true(Par.map(~Job, ~Bool, ~BuildWorld, ~job_verdict, BuildWorld{build, world}, only(Job, jobs, jobs, False{}))), world)
+  all_hold(build, world, only(~is_slow, Job, jobs, jobs, True{}), all_true(Par.map(~Job, ~Bool, ~BuildWorld, ~job_verdict, BuildWorld{build, world}, only(~is_slow, Job, jobs, jobs, False{}))))
 
 def placed_jobs(rules: List<&2, Rules.Placed>) -> List<&2, Job>:
   match rules:
@@ -277,24 +344,6 @@ def results_json(+outcomes: List<&2, Outcome>, +later_only: Bool) -> String:
 def holds(+outcomes: List<&2, Outcome>) -> Bool:
   all_ok(outcomes)
 
-# A job's rule as the one rule of a filter.
-def job_later(+job: Job) -> Rules.Later:
-  match job:
-    case JPlaced{+rule}:
-      Rules.Later{[rule], Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}}
-    case JCount{_, +rule}:
-      Rules.Later{Nil{}, [rule], Nil{}, Nil{}, Nil{}, Nil{}, Nil{}}
-    case JTiles{_, +rule}:
-      Rules.Later{Nil{}, Nil{}, Nil{}, [rule], Nil{}, Nil{}, Nil{}}
-    case JDistance{_, +rule}:
-      Rules.Later{Nil{}, Nil{}, [rule], Nil{}, Nil{}, Nil{}, Nil{}}
-    case JBridge{_, +rule}:
-      Rules.Later{Nil{}, Nil{}, Nil{}, Nil{}, [rule], Nil{}, Nil{}}
-    case JRoute{_, +rule}:
-      Rules.Later{Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, [rule], Nil{}}
-    case JIsland{_, +rule}:
-      Rules.Later{Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, Nil{}, [rule]}
-
 def job_laters(jobs: List<&2, Job>) -> List<&2, Rules.Later>:
   match jobs:
     case Nil{}:
@@ -330,13 +379,3 @@ def early_jobs(+build: Builds.Build, +later: Rules.Later) -> List<&2, Job>:
   +jobs = jobs_of(later)
   +straight = tiered(build, jobs, 1)
   Bool.pick(List<&2, Job>, List.is_empty(&2, Job, straight), tiered(build, jobs, 2), straight)
-
-# Whether `ok` and every job holds, checked one after the other up to the first that fails.
-def all_hold(+build: Builds.Build, +world: FilterWorld.World, jobs: List<&2, Job>, ok: Bool) -> Bool:
-  match jobs ok:
-    case _ False{}:
-      False{}
-    case Nil{} True{}:
-      True{}
-    case Con{+job, rest} True{}:
-      all_hold(build, world, rest, job_holds(build, world, job))

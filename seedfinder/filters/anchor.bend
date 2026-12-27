@@ -28,32 +28,21 @@ def depth_for(n: Nat, +size: U32, +d: Nat) -> Nat:
 def depth_of(+size: U32) -> Nat:
   depth_for(24n, size, 0n)
 
-def bit_cell(off: Bool, a: Array<U32>, +i: U32) -> Array<U32>:
-  match off:
-    case True{}:
-      a
-    case False{}:
-      a[i] <- 1
-
-def bits_cells(n: Nat, a: Array<U32>, +i: U32, +bits: U32) -> Array<U32>:
-  match n:
-    case 0n:
-      a
-    case 1n+p:
-      bits_cells(p, bit_cell(U32.is_zero((bits .&. 1 : U32)), a, i), (i + 1 : U32), (bits >> 1n : U32))
-
-def land_bit_cells(words: List<&2, U32>, +i: U32, a: Array<U32>) -> Array<U32>:
+def land_words(words: List<&2, U32>, +i: U32, a: Array<U32>) -> Array<U32>:
   match words:
     case Nil{}:
       a
     case Con{+bits, rest}:
-      land_bit_cells(rest, (i + 32 : U32), bits_cells(Bool.pick(Nat, U32.is_zero(bits), 0n, 32n), a, i, bits))
+      land_words(rest, (i + 1 : U32), a[i] <- bits)
 
-# A cell array with 1 on land tiles and 0 elsewhere (index ty*W + tx), of 2^depth cells.
+# The land bits of the world (tile ty*W + tx is bit tile % 32 of word tile / 32), in an array of 2^depth words.
 def land_array(+world: FilterWorld.World, +depth: Nat) -> Array<U32>:
   match world:
     case FilterWorld.World{_, _, _, _, _, _, _, _, _, +land, _}:
-      land_bit_cells(land, 0, [0 : U32^depth])
+      land_words(land, 0, [0 : U32^depth])
+
+def bit_of(+word: U32, +tile: U32) -> U32:
+  ((word >> U32.to_nat((tile .&. 31 : U32))) .&. 1 : U32)
 
 def is_negative(+v: U32) -> Bool:
   (v >= 2147483648 : U32)
@@ -104,7 +93,7 @@ def probe_width(+p: Probe) -> U32:
 
 def probed(got: Array<U32> & U32, +p: Probe, +tx: U32, +ty: U32, +ring: Ring) -> Array<U32> & Ring:
   (land, +cell) = got
-  (land, Bool.pick(Ring, U32.is_eq(cell, 1), ring_update(ring, tile_distance(p, tx, ty), (ty * probe_width(p) + tx : U32)), ring))
+  (land, Bool.pick(Ring, U32.is_eq(bit_of(cell, (ty * probe_width(p) + tx : U32)), 1), ring_update(ring, tile_distance(p, tx, ty), (ty * probe_width(p) + tx : U32)), ring))
 
 def inside(+p: Probe, +tx: U32, +ty: U32) -> Bool:
   match p:
@@ -114,7 +103,7 @@ def inside(+p: Probe, +tx: U32, +ty: U32) -> Bool:
 def probe_at(on_map: Bool, land: Array<U32>, +p: Probe, +tx: U32, +ty: U32, +ring: Ring) -> Array<U32> & Ring:
   match on_map:
     case True{}:
-      probed(land[(ty * probe_width(p) + tx : U32)], p, tx, ty, ring)
+      probed(land[((ty * probe_width(p) + tx) >> 5n : U32)], p, tx, ty, ring)
     case False{}:
       (land, ring)
 
@@ -236,12 +225,12 @@ def own_or_nearest(on_land: Bool, land: Array<U32>, +inst: FilterWorld.Inst, +in
 
 def own_tile(got: Array<U32> & U32, +inst: FilterWorld.Inst, +index: U32, +w: U32, +h: U32) -> Array<U32> & Maybe<&2, Anchor>:
   (land, +cell) = got
-  own_or_nearest(U32.is_eq(cell, 1), land, inst, index, w, h)
+  own_or_nearest(U32.is_eq(bit_of(cell, index), 1), land, inst, index, w, h)
 
 def anchor_on(on_map: Bool, land: Array<U32>, +inst: FilterWorld.Inst, +index: U32, +w: U32, +h: U32) -> Array<U32> & Maybe<&2, Anchor>:
   match on_map:
     case True{}:
-      own_tile(land[index], inst, index, w, h)
+      own_tile(land[(index >> 5n : U32)], inst, index, w, h)
     case False{}:
       nearest_land(land, inst, w, h)
 

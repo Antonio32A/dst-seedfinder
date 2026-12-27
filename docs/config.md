@@ -426,7 +426,9 @@ timings {"elapsed_ms": E, "seeds": S, "prefilter_ms": P, "generation_ms": G, "hi
 `seeds` is how many seeds the prefilter (the level table of `generation`) went over, `prefilter_ms` its ms,
 `generation_ms` the ms of generating the worlds (0 in a level-table search) and `hits_ms` of the witnesses and level
 tables of the hits (on the worlds). Per option, `worlds` is the worlds its rules were checked on (those that no
-earlier option matched) and `rules` the ms of each rule, in witness order.
+earlier option matched) and `rules` the ms of each rule, in witness order. Routes and rules with `"metric": "walk"`
+are checked last, each only on the worlds that passed every rule before it. A walk rule first checks the straight
+lines between its instances (the tile centres of those on land), which no walk is shorter than, and its ms include that.
 
 `early` is the early check of a caves search: when every filter has a count or distance rule whose prefabs are final
 once the land is laid out (no room contents, bunch items or prefabs the post steps relabel by chance), a world is

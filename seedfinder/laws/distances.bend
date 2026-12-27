@@ -122,10 +122,10 @@ def listed(xs: List<&1, U32>) -> List<&2, U32>:
     case Con{+x, rest}:
       x <> listed(rest)
 
-# The cell array filled from the bits is 1 on the land tiles and 0 on the other tiles and past the last tile.
+# The land array holds the land bits of the tiles, and 0 past the last tile.
 law land_array_matches_tiles:
-  {listed(Array.to_list(~U32, Anchor.land_array(FilterWorld.World{1, 34, 1, Nil{}, Nil{}, Nil{}, edge_tiles(), None{}, None{}, FilterWorld.land_bits(edge_tiles(), 0n, 0), None{}}, 6n)))
-    == List.concat(&2, U32, [[0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1], List.replicate(U32, 30n, 0)]) : List<&2, U32>}
+  {listed(Array.to_list(~U32, Anchor.land_array(FilterWorld.World{1, 34, 1, Nil{}, Nil{}, Nil{}, edge_tiles(), None{}, None{}, FilterWorld.land_bits(edge_tiles(), 0n, 0), None{}}, 2n)))
+    == [3221224550, 3, 0, 0] : List<&2, U32>}
 
 def land_array_matches_tiles():
   {==}

@@ -37,5 +37,6 @@ import ./laws/route_rows.bend as LawsRouteRows
 import ./laws/routes.bend as LawsRoutes
 import ./laws/search_world.bend as LawsSearchWorld
 import ./laws/voronoi.bend as LawsVoronoi
+import ./laws/walk_floor.bend as LawsWalkFloor
 import ./laws/world_dump.bend as LawsWorldDump
 import ./laws/world_generation.bend as LawsWorldGeneration

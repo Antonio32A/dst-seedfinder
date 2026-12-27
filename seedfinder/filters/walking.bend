@@ -7,6 +7,7 @@ import ./world.bend as FilterWorld
 import ./anchor.bend as Anchor
 import ./dijkstra.bend as Dijkstra
 import ./metric.bend as Metric
+import ./rules.bend as Rules
 
 # The walk metric (docs/config.md section 5): shortest paths over land tiles between anchors, exact
 # lengths, and (with wormholes) the jumps of every link whose ends both have anchors.
@@ -68,7 +69,7 @@ def points_only(got: Array<U32> & List<&2, Anchor.Point>) -> List<&2, Anchor.Poi
 def anchored(+world: FilterWorld.World, insts: List<&2, FilterWorld.Inst>) -> List<&2, Anchor.Point>:
   match world:
     case FilterWorld.World{_, +w, +h, _, _, _, _, _, _, _, _}:
-      points_only(Anchor.points(insts, Anchor.land_array(world, Anchor.depth_of((w * h : U32))), w, h))
+      points_only(Anchor.points(insts, Anchor.land_array(world, Anchor.depth_of(((w * h + 31) >> 5n : U32))), w, h))
 
 def walker_of(+world: FilterWorld.World, +depth: Nat, links: Links) -> Walker:
   match links:
@@ -234,3 +235,52 @@ def leg(+w: Walker, +a: Anchor.Point, +b: Anchor.Point) -> Metric.Leg:
       leg_labels(Dijkstra.labels(Dijkstra.run(world, depth, jumps, [Dijkstra.Start{from, la, 0}], [to], 1, None{}), to), to, from, lb, hops)
     case _ _ _:
       Metric.Leg{Metric.Unreached{}, Nil{}}
+
+def floor_read(got: Array<U32> & U32, +on_map: Bool, +tile: U32, +inst: FilterWorld.Inst, +centred: FilterWorld.Inst, acc: List<&2, FilterWorld.Inst>) -> Array<U32> & List<&2, FilterWorld.Inst>:
+  (land, +word) = got
+  (land, Bool.pick(FilterWorld.Inst, on_map && U32.is_eq(Anchor.bit_of(word, tile), 1), centred, inst) <> acc)
+
+def floor_step(land: Array<U32>, +inst: FilterWorld.Inst, +w: U32, +h: U32, acc: List<&2, FilterWorld.Inst>) -> Array<U32> & List<&2, FilterWorld.Inst>:
+  match inst:
+    case FilterWorld.Inst{+prefab, +index, _, _, +xk, +zk, _}:
+      +tx = Anchor.tile_coordinate(xk, w)
+      +ty = Anchor.tile_coordinate(zk, h)
+      +tile = (ty * w + tx : U32)
+      floor_read(land[(tile >> 5n : U32)], (tx < w : U32) && (ty < h : U32), tile, inst, FilterWorld.inst_of(prefab, index, Anchor.centre(tx, w), Anchor.centre(ty, h)), acc)
+
+def floor_steps(insts: List<&2, FilterWorld.Inst>, got: Array<U32> & List<&2, FilterWorld.Inst>, +w: U32, +h: U32) -> List<&2, FilterWorld.Inst>:
+  match insts:
+    case Nil{}:
+      (land, acc) = got
+      List.reverse(&2, FilterWorld.Inst, acc)
+    case Con{+inst, rest}:
+      (land, acc) = got
+      floor_steps(rest, floor_step(land, inst, w, h, acc), w, h)
+
+def floored_insts(on: Bool, +world: FilterWorld.World, insts: List<&2, FilterWorld.Inst>) -> List<&2, FilterWorld.Inst>:
+  match on world:
+    case True{} FilterWorld.World{_, +w, +h, _, _, _, _, _, _, _, _}:
+      floor_steps(insts, (Anchor.land_array(world, Anchor.depth_of(((w * h + 31) >> 5n : U32))), Nil{}), w, h)
+    case False{} _:
+      Nil{}
+
+def floored_groups(groups: List<&2, List<&2, FilterWorld.Inst>>, +world: FilterWorld.World, +ids: List<&2, U32>, +id: U32) -> List<&2, List<&2, FilterWorld.Inst>>:
+  match groups:
+    case Nil{}:
+      Nil{}
+    case Con{group, rest}:
+      floored_insts(Rules.id_in(ids, id), world, group) <> floored_groups(rest, world, ids, (id + 1 : U32))
+
+def relinked(insts: List<&2, FilterWorld.Inst>) -> List<&2, FilterWorld.Link>:
+  match insts:
+    case Con{+entry, Con{+exit, rest}}:
+      FilterWorld.Link{entry, exit} <> relinked(rest)
+    case _:
+      Nil{}
+
+# The world with every instance on land that `needs` reads at the centre of its tile. No walk is shorter than the straight
+# line there: its steps join the tiles' centres, and it pays the way from an instance off the land to its anchor's.
+def floored(+world: FilterWorld.World, +needs: Rules.Needs) -> FilterWorld.World:
+  match world needs:
+    case FilterWorld.World{+seed, +w, +h, +tile_ids, +groups, +links, +tiles, +graph, +plan, +land, +masses} Rules.Needs{+ids, _, _, _, _, _, _}:
+      FilterWorld.World{seed, w, h, tile_ids, floored_groups(groups, world, ids, 0), relinked(floored_insts(True{}, world, link_insts(links))), tiles, graph, plan, land, masses}
