@@ -3,8 +3,9 @@ export const GAME_BUILDS = [
     { number: 756039, channel: "release", steamBranch: "public", shards: ["forest", "caves"], website: true, catalog: { forest: 756039, caves: 756039 } },
     { number: 757748, channel: "beta", steamBranch: "updatebeta", shards: ["forest", "caves"], website: false, catalog: { forest: 756039, caves: 757748 } },
     { number: 762172, channel: "release", steamBranch: "public", shards: ["forest", "caves"], website: true, catalog: { forest: 756039, caves: 757748 } },
+    { number: 768999, channel: "release", steamBranch: "public", shards: ["forest", "caves"], website: true, catalog: { forest: 756039, caves: 757748 } },
 ] as const;
 export type GameBuild = (typeof GAME_BUILDS)[number]["number"];
-export const LATEST_BUILD: GameBuild = 762172;
+export const LATEST_BUILD: GameBuild = 768999;
 export const WEBSITE_BUILDS: readonly GameBuild[] = GAME_BUILDS.filter((build) => build.website).map((build) => build.number);
-export const BUILD_NUMBERS_TEXT = "756039, 757748 or 762172";
+export const BUILD_NUMBERS_TEXT = "756039, 757748, 762172 or 768999";

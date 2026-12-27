@@ -2,8 +2,8 @@
 """Writes data/powf.bend, the tables of f32/powf.bend: powf on Linux (glibc) and Windows (MSVCR90), and the growing-tree
 maze's exponent table. `-` prints the module instead.
 
-- Linux (glibc 2.41 __powf_fma): `__powf_log2_data` and `__exp2f_data` read from the host /lib64/libm.so.6 .rodata
-  (the offsets of glibc-2.41-18.fc42; the digest check fails loudly on any other libm).
+- Linux (glibc 2.43 __powf_fma): `__powf_log2_data` and `__exp2f_data` read from the host /lib64/libm.so.6 .rodata
+  (the offsets of glibc-2.43-10.fc44; the digest check fails loudly on any other libm).
 - Windows (MSVCR90 9.00.30729.9635 powf): the correctly rounded doubles ln(1 + i/128), 2 / (1 + i/128) and 2^(j/32);
   the DLL's own ln table is one ulp above the correctly rounded value at index 61.
 - Maze exponent: (float)pow(e, -val) for val = -3..7, forest_map.lua's `math.floor(math.random() * 10.0 - 2.5)`.
@@ -25,7 +25,7 @@ getcontext().prec = 80
 
 LIBM = Path("/lib64/libm.so.6")
 LIBM_DIGEST = "cb2993dbfde8e7d8041e5e93e550c7c4c4695928bdcccbcc67faa1e07825a12b"
-LOG2_TAB, LOG2_POLY, EXP2_TAB, EXP2_HEAD = 0xBEB20, 0xBEC20, 0xBE780, 0xBE880
+LOG2_TAB, LOG2_POLY, EXP2_TAB, EXP2_HEAD = 0xE2EE0, 0xE2FE0, 0xE2B40, 0xE2C40
 WIN_LOG_OVERRIDE = {61: 0x3FD8F11E873662C8}
 MAZE_VALS = range(-3, 8)
 
@@ -41,7 +41,7 @@ def glibc_tables():
     words = log_tab + poly + exp_tab + head
     digest = hashlib.sha256(struct.pack(f"<{len(words)}Q", *words)).hexdigest()
     if digest != LIBM_DIGEST:
-        sys.exit(f"gen_powf.py: {LIBM} tables differ from glibc-2.41-18.fc42 (digest {digest}); re-derive the offsets")
+        sys.exit(f"gen_powf.py: {LIBM} tables differ from glibc-2.43-10.fc44 (digest {digest}); re-derive the offsets")
     return [(log_tab[2 * i], log_tab[2 * i + 1]) for i in range(16)], poly, exp_tab, head
 
 

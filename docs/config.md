@@ -19,7 +19,7 @@ the caves data extracted from its game scripts and the finder's caps (§ 6). Nev
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `version` | integer | `3` | The config format. Must be `3`; `1` and `2` are older formats (see **Migration** below). |
-| `build` | integer | required | The game build the worlds are generated for: a number of `builds.json` (756039, 757748 or 762172). |
+| `build` | integer | required | The game build the worlds are generated for: a number of `builds.json` (756039, 757748, 762172 or 768999). |
 | `shard` | `"forest"` \| `"caves"` | `"forest"` | The world that is searched (see **Shard** below). |
 | `platform` | `"windows"` \| `"linux"` | `"windows"` | The OS of the host that generates the world (the dedicated server). |
 | `settings` | object | `{}` | Reserved. Every value must be `"default"` (any key). |
@@ -46,7 +46,7 @@ the way `--platform` overrides `platform`. An unknown shard is an error, in the 
 (§ 3) and which shards exist (every registered build has both; one without the caves shard would reject
 `"shard": "caves"`). The finder's `--build NUMBER` flag (on `world find`, `world show`, `world odds`, `world eval`,
 `world dump`, `gen` and `setpiece`) overrides the config's `build`; without a config the finder runs the latest build
-(762172). An unknown build is an error, in the config and in the flag.
+(768999). An unknown build is an error, in the config and in the flag.
 
 **Migration.** Format 3 only adds the required `build`. A config of format 1 or 2 was written for build 756039: set
 `"version": 3` and `"build": 756039` (and reshape a format 1 config as the website does). The finder rejects formats
@@ -349,10 +349,10 @@ parse it: it validates with the schema and the caps first.
 | repeated key | `duplicate key "<key>" in <path>` |
 | `version` 1 or 2 | `version <n> is an old config format: use version 3 and set "build" to a game build (756039 for configs written before builds)` |
 | `version` not 1, 2 or 3 | `unsupported version <value>` |
-| `build` missing | `build is required (a game build: 756039, 757748 or 762172)` |
-| `build` not a registered build number (also a non-integer) | `unknown build <value> (756039, 757748 or 762172)`, e.g. `unknown build 123 (756039, 757748 or 762172)` |
+| `build` missing | `build is required (a game build: 756039, 757748, 762172 or 768999)` |
+| `build` not a registered build number (also a non-integer) | `unknown build <value> (756039, 757748, 762172 or 768999)`, e.g. `unknown build 123 (756039, 757748, 762172 or 768999)` |
 | caves shard on a build without it | `build <n> does not support the caves shard yet` |
-| `--build` not a registered build number | `--build must be a game build (756039, 757748 or 762172), got "<value>"` (a usage error, exit 2) |
+| `--build` not a registered build number | `--build must be a game build (756039, 757748, 762172 or 768999), got "<value>"` (a usage error, exit 2) |
 | `world eval --world` / `world find --worlds` dump of another build | `world dump is build <dump's>, the config is build <config's>` (exit 2) |
 | `platform` not `"windows"` or `"linux"` (any other value, also a non-string) | `unknown platform <value> (windows or linux)`, e.g. `unknown platform "macos" (windows or linux)` |
 | non-default setting | `only default settings are supported (<key>)` |

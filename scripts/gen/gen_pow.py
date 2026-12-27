@@ -2,8 +2,8 @@
 """Writes data/pow.bend, the tables of ocean/pow.bend's pow(r, 0.8) for both platforms. `-` prints the module
 instead; `c` prints the same tables as a C header.
 
-- Linux (glibc 2.41 __ieee754_pow_fma): `__pow_log_data` and `__exp_data` read from the host /lib64/libm.so.6 .rodata
-  (the offsets of glibc-2.41-18.fc42; the digest check fails loudly on any other libm).
+- Linux (glibc 2.43 __ieee754_pow_fma): `__pow_log_data` and `__exp_data` read from the host /lib64/libm.so.6 .rodata
+  (the offsets of glibc-2.43-10.fc44; the digest check fails loudly on any other libm).
 - Windows (MSVCR90 9.00.30729.9635 x87 pow): fixed-point tables of the correctly rounded fyl2x/f2xm1 model, computed
   here with Python's decimal module, plus the model's exceptions on this CPU (out/pow_windows_exceptions.txt, from an
   exhaustive run over 2^32 against the real DLL).
@@ -21,7 +21,7 @@ getcontext().prec = 120
 
 LIBM = Path("/lib64/libm.so.6")
 LIBM_DIGEST = "a6895f1c70a4865f771bfabe5670c44b04d078680cb819ca94d13a08e235b6f7"
-LOG_HEAD, LOG_TAB, EXP_HEAD, EXP_TAB = 0xBC920, 0xBC968, 0xBA720, 0xBA7D0
+LOG_HEAD, LOG_TAB, EXP_HEAD, EXP_TAB = 0xD79E0, 0xD7A28, 0xD57E0, 0xD5890
 OFF = 0x3FE6955500000000
 LOG_INDEX_SHIFT = 44
 LOG_TERMS = 13
@@ -48,7 +48,7 @@ def glibc_tables():
     words = log_head + [w for row in log_tab for w in row] + exp_head + [w for row in exp_tab for w in row]
     digest = hashlib.sha256(struct.pack(f"<{len(words)}Q", *words)).hexdigest()
     if digest != LIBM_DIGEST:
-        sys.exit(f"gen_pow.py: {LIBM} tables differ from glibc-2.41-18.fc42 (digest {digest}); re-derive the offsets")
+        sys.exit(f"gen_pow.py: {LIBM} tables differ from glibc-2.43-10.fc44 (digest {digest}); re-derive the offsets")
     return log_head, log_tab, exp_head, exp_tab
 
 

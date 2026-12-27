@@ -35,6 +35,8 @@ describe("the build registry", () => {
         expect(shardCatalog("caves", 756039).byId.has("batbosscave")).toBe(false);
         expect(shardCatalog("forest", 762172)).toBe(shardCatalog("forest", 756039));
         expect(shardCatalog("caves", 762172)).toBe(shardCatalog("caves", 757748));
+        expect(shardCatalog("forest", 768999)).toBe(shardCatalog("forest", 756039));
+        expect(shardCatalog("caves", 768999)).toBe(shardCatalog("caves", 757748));
         expect(levelCatalogOf(undefined, 756039).shard).toBe("forest");
     });
 });
@@ -70,10 +72,10 @@ describe("validating a config's version and build", () => {
         [{ version: 2 }, `version 2 ${OLD_FORMAT}`],
         [{ version: 4, build: 756039 }, "unsupported version 4"],
         [{ version: "3", build: 756039 }, "unsupported version \"3\""],
-        [{ version: 3 }, "build is required (a game build: 756039, 757748 or 762172)"],
-        [{}, "build is required (a game build: 756039, 757748 or 762172)"],
-        [{ version: 3, build: 123 }, "unknown build 123 (756039, 757748 or 762172)"],
-        [{ version: 3, build: "756039" }, "unknown build \"756039\" (756039, 757748 or 762172)"]
+        [{ version: 3 }, "build is required (a game build: 756039, 757748, 762172 or 768999)"],
+        [{}, "build is required (a game build: 756039, 757748, 762172 or 768999)"],
+        [{ version: 3, build: 123 }, "unknown build 123 (756039, 757748, 762172 or 768999)"],
+        [{ version: 3, build: "756039" }, "unknown build \"756039\" (756039, 757748, 762172 or 768999)"]
     ])("refuses %j like the finder", (config, error) => {
         expect(validateConfig(config)).toEqual({ ok: false, error: `config: ${error}` });
     });
@@ -120,7 +122,7 @@ describe("a search request from an old browser", () => {
 
     it("is refused when its config names a build the finder doesn't have", () => {
         expect(validateJobRequest({ config: { version: 3, build: 1 }, wanted: 1, maxCost: 20 }))
-            .toEqual({ ok: false, error: "config: unknown build 1 (756039, 757748 or 762172)" });
+            .toEqual({ ok: false, error: "config: unknown build 1 (756039, 757748, 762172 or 768999)" });
     });
 });
 
@@ -134,7 +136,7 @@ describe("a search's build", () => {
 
     it("starts on the latest build", () => {
         expect(defaultState().build).toBe(LATEST_BUILD);
-        expect(toSeedfinderConfig(defaultState())).toEqual({ version: 3, build: 762172, shard: "forest", platform: "windows" });
+        expect(toSeedfinderConfig(defaultState())).toEqual({ version: 3, build: 768999, shard: "forest", platform: "windows" });
     });
 
     it("is written into its config and read back", () => {
@@ -191,8 +193,8 @@ describe("a map preview", () => {
     });
 
     it("is the latest build's without one", () => {
-        expect(preview("/og/map/linux/1234.png")).toMatchObject({ build: 762172, key: "previews/762172.1/linux/forest/1234/full.png" });
-        expect(preview("/og/map/windows/caves/7.png")).toMatchObject({ key: "previews/762172.1/windows/caves/7/full.png" });
+        expect(preview("/og/map/linux/1234.png")).toMatchObject({ build: 768999, key: "previews/768999.1/linux/forest/1234/full.png" });
+        expect(preview("/og/map/windows/caves/7.png")).toMatchObject({ key: "previews/768999.1/windows/caves/7/full.png" });
     });
 
     it("keeps another build's previews apart", () => {

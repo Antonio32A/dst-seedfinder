@@ -73,10 +73,12 @@ function seedOf(text: string): number | { error: string } {
     return value < SEED_SPACE ? value : { error: `"${text}" isn't a seed. Seeds are whole numbers from 0 to ${SEED_SPACE - 1}.` };
 }
 
+const ONE_OF = new Intl.ListFormat("en-GB", { type: "disjunction" });
+
 function buildOf(text: string | undefined, shard: Shard): GameBuild | { error: string } {
     if (text === undefined) return LATEST_BUILD;
     const build = /^\d{1,10}$/.test(text) ? gameBuildOf(Number(text)) : undefined;
-    if (build === undefined) return { error: `There's no build "${text}". Use ${WEBSITE_BUILDS.join(" or ")}.` };
+    if (build === undefined) return { error: `There's no build "${text}". Use ${ONE_OF.format(WEBSITE_BUILDS.map(String))}.` };
     return hasShard(build, shard) ? build : { error: `Build ${build} has no ${SHARD_LABELS[shard].toLowerCase()} yet.` };
 }
 
