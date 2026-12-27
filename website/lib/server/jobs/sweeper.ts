@@ -1,5 +1,6 @@
 import { chargeUnits, MAX_DOLLARS_PER_HOUR, timeLimitSeconds, unitsToCredits } from "@/lib/jobs/credits";
 import { isActiveStatus, type Machine } from "@/lib/jobs/job-events";
+import { cloudEnabled } from "@/lib/server/cloud";
 import { destroyInstance, INSTANCE_LABEL_PREFIX, instanceLabel, listInstances } from "@/lib/server/vast/vast";
 import { dispatcherStub, jobRoomStub } from "./dispatcher";
 import { DEADLINE_GRACE_MS } from "./job-room";
@@ -90,8 +91,17 @@ async function superviseActiveJobs(env: Cloudflare.Env): Promise<void> {
     );
 }
 
+async function cancelActiveJobs(env: Cloudflare.Env): Promise<void> {
+    const { results } = await env.DB.prepare(`SELECT id FROM jobs WHERE status IN (${ACTIVE_STATUS_SQL})`)
+        .all<Pick<JobRow, "id">>();
+    await Promise.allSettled(results.map(({ id }) => jobRoomStub(env, id).cancel()));
+}
+
 export async function sweep(env: Cloudflare.Env): Promise<void> {
-    const outcomes = await Promise.allSettled([destroyStrays(env), superviseActiveJobs(env)]);
+    const outcomes = await Promise.allSettled([
+        destroyStrays(env),
+        cloudEnabled(env) ? superviseActiveJobs(env) : cancelActiveJobs(env).then(() => superviseActiveJobs(env))
+    ]);
     const failure = outcomes.find((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected");
     if (failure) throw failure.reason;
 }

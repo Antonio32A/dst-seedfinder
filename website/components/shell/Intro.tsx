@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-export default function Intro() {
+export default function Intro({ cloud }: { cloud: boolean }) {
     return (
             <section>
                 <h1 className="sr-only">DST Seedfinder</h1>
@@ -35,17 +35,19 @@ export default function Intro() {
                         </ol>
                     </div>
                 </details>
-                <details className="help">
-                    <summary>What are credits?</summary>
-                    <div>
-                        <p>
-                            Credits are purely used for Cloud seed finding. You cannot buy them, but you can ask me on
-                            Discord and I might give you some.
-                            They&apos;re purely used to prevent people from spending all my money as the Cloud servers
-                            are not cheap.
-                        </p>
-                    </div>
-                </details>
+                {cloud && (
+                        <details className="help">
+                            <summary>What are credits?</summary>
+                            <div>
+                                <p>
+                                    Credits are purely used for Cloud seed finding. You cannot buy them, but you can ask
+                                    me on Discord and I might give you some.
+                                    They&apos;re purely used to prevent people from spending all my money as the Cloud
+                                    servers are not cheap.
+                                </p>
+                            </div>
+                        </details>
+                )}
                 <details className="help">
                     <summary>How is this monetized?</summary>
                     <div>

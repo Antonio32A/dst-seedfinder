@@ -8,5 +8,6 @@ declare namespace Cloudflare {
         RUNNER_IMAGE?: string;
         MAX_INSTANCES?: string;
         EVENTS_SESSION_CHECK_MS?: string;
+        DISABLE_CLOUD?: string;
     }
 }

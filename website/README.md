@@ -38,6 +38,10 @@ Locally these go in `.dev.vars` (`cp .dev.vars.example .dev.vars`). In productio
 - `MAX_INSTANCES` (optional): max amount of Vast.ai instances running at once.
 - `EVENTS_SESSION_CHECK_MS` (optional): how often an open search stream checks that its viewer is still logged in.
   Defaults to 60000.
+- `DISABLE_CLOUD` (optional): `true` turns off every cloud feature. The site hides logging in, credits and the cloud
+  server option and only searches in the browser, everything under `/api/` answers 404, and the cron cancels searches
+  that are still going and destroys their instances. Local search, the map and its previews keep working. Unset it (or
+  use any other value) to turn them back on.
 - `RUNNER_REPOSITORY` (`.dev.vars` only): the image repository `../runner/build.sh` builds and pushes to.
 
 Remote searches stay disabled until `VAST_API_KEY`, `GHCR_USER`, `GHCR_PULL_TOKEN` and `RUNNER_IMAGE` are all set.

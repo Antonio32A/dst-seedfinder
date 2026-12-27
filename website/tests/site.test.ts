@@ -107,6 +107,12 @@ describe("every response carries the security headers", () => {
     });
 });
 
+it("the page offers the cloud search and explains credits unless DISABLE_CLOUD is on", async () => {
+    const page = await (await api("/")).text();
+    expect(page).toContain("Cloud server");
+    expect(page).toContain("What are credits?");
+});
+
 describe("image optimization is off", () => {
     it("with no Images binding", async () => {
         expect(Object.keys(await worker().getEnv())).not.toContain("IMAGES");

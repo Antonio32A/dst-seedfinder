@@ -7,4 +7,5 @@ DISCORD_CLIENT_SECRET=your-discord-client-secret
 RUNNER_REPOSITORY=ghcr.io/antonio32a/dst-seedfinder-runner
 # RUNNER_IMAGE=ghcr.io/antonio32a/dst-seedfinder-runner:<git sha>
 # MAX_INSTANCES=15
+# DISABLE_CLOUD=true
 # PUBLIC_ORIGIN=https://your-tunnel.example.com

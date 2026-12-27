@@ -77,7 +77,7 @@ function readStored(): RestoredSearch | null {
     }
 }
 
-export default function SeedFinderApp() {
+export default function SeedFinderApp({ cloud }: { cloud: boolean }) {
     const [state, setState] = useState<SearchState>(defaultState);
     const [wanted, setWanted] = useState(DEFAULT_WANTED);
     const [maxCost, setMaxCost] = useState(DEFAULT_MAX_COST);
@@ -88,7 +88,7 @@ export default function SeedFinderApp() {
     const [restored, setRestored] = useState(false);
     const [pendingPreset, setPendingPreset] = useState<Preset | null>(null);
     const [toast, setToast] = useState<ToastMessage | null>(null);
-    const account = useAccount();
+    const account = useAccount(cloud);
     const localSearch = useLocalSearch();
 
     const config = useMemo(() => toSeedfinderConfig(state), [state]);
@@ -164,9 +164,9 @@ export default function SeedFinderApp() {
 
     return (
             <>
-                <SiteHeader account={account}/>
+                <SiteHeader account={cloud ? account : null}/>
                 <main className="content">
-                    <Intro/>
+                    <Intro cloud={cloud}/>
                     <WorldSwitch
                             shard={state.shard}
                             onShardChange={changeShard}
@@ -184,7 +184,8 @@ export default function SeedFinderApp() {
                             onPlatformChange={(platform) => setState((current) => ({ ...current, platform }))}
                             wanted={wanted}
                             onWantedChange={setWanted}
-                            target={target}
+                            cloud={cloud}
+                            target={cloud ? target : "browser"}
                             onTargetChange={setTarget}
                             maxCost={maxCost}
                             onMaxCostChange={setMaxCost}

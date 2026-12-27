@@ -30,6 +30,7 @@ interface SearchPanelProps {
     issues: Issue[];
     platform: Platform;
     onPlatformChange: (platform: Platform) => void;
+    cloud: boolean;
     target: SearchTarget;
     onTargetChange: (target: SearchTarget) => void;
     wanted: number;
@@ -45,6 +46,7 @@ const START_SEED_PROBLEM = `The start seed has to be a whole number from 0 to ${
 const UNSUPPORTED = "This browser can't run the seedfinder: it needs WebAssembly threads.";
 const MEMORY = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const TIMINGS_HINT = "Enables timings for how long each options took. This should not be enabled when actually looking for seeds, but only when trying to figure out how to improve seed searching speed.";
+const BROWSER_ONLY_HINT = "Runs on your computer in the browser and stops if you close the tab.";
 
 const TARGET_HINTS: Record<SearchTarget, string> = {
     cloud: "Server that spends my money, but is usually faster. Uses credits and requires you to log in.",
@@ -164,6 +166,7 @@ export default function SearchPanel({
                                         issues,
                                         platform,
                                         onPlatformChange,
+                                        cloud,
                                         target,
                                         onTargetChange,
                                         wanted,
@@ -237,22 +240,24 @@ export default function SearchPanel({
                         </ul>
                 )}
                 <div>
-                    <SegmentedControl
-                            legend="Search with"
-                            options={[
-                                {
-                                    value: "browser",
-                                    label: "Your browser",
-                                    disabled: browser.supported === false,
-                                    title: browser.supported === false ? UNSUPPORTED : undefined
-                                },
-                                { value: "cloud", label: "Cloud server" }
-                            ]}
-                            value={target}
-                            onChange={onTargetChange}
-                    />
+                    {cloud && (
+                            <SegmentedControl
+                                    legend="Search with"
+                                    options={[
+                                        {
+                                            value: "browser",
+                                            label: "Your browser",
+                                            disabled: browser.supported === false,
+                                            title: browser.supported === false ? UNSUPPORTED : undefined
+                                        },
+                                        { value: "cloud", label: "Cloud server" }
+                                    ]}
+                                    value={target}
+                                    onChange={onTargetChange}
+                            />
+                    )}
                     <p className="hint">
-                        {TARGET_HINTS[target]}
+                        {cloud ? TARGET_HINTS[target] : BROWSER_ONLY_HINT}
                         {browser.supported === false && ` ${UNSUPPORTED}`}
                     </p>
                 </div>

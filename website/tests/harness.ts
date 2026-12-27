@@ -28,7 +28,8 @@ export const SECRETS: Record<StringVar | "RUNNER_REPOSITORY", string> = {
     RUNNER_REPOSITORY: "ghcr.io/test/runner",
     PUBLIC_ORIGIN: ORIGIN,
     MAX_INSTANCES: "100",
-    EVENTS_SESSION_CHECK_MS: "200"
+    EVENTS_SESSION_CHECK_MS: "200",
+    DISABLE_CLOUD: "false"
 };
 
 export const OFFER = {
@@ -94,9 +95,9 @@ export const network = setupServer(
 
 /**
  * Runs the built worker with migrated D1 and the mocked network for this test file; unmocked requests fail the
- * test.
+ * test. `overrides` replace some of `SECRETS`.
  */
-export function useWorker(): void {
+export function useWorker(overrides: Partial<typeof SECRETS> = {}): void {
     let interceptedFetch: typeof fetch;
     beforeAll(async () => {
         network.listen({
@@ -111,7 +112,7 @@ export function useWorker(): void {
         harness = createTestHarness({
             root: fileURLToPath(new URL("..", import.meta.url)),
             workers: [
-                { configPath: "./dist/server/wrangler.json", secrets: SECRETS },
+                { configPath: "./dist/server/wrangler.json", secrets: { ...SECRETS, ...overrides } },
                 { configPath: "./tests/fixtures/preview-stub/wrangler.jsonc" }
             ]
         });

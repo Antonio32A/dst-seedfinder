@@ -22,8 +22,8 @@ async function fetchAccount(): Promise<{ user: SessionUser | null; jobs: JobView
     }
 }
 
-/** Unchanged jobs keep their identity so memoised results don't re-render. */
-export function useAccount(): Account {
+/** Unchanged jobs keep their identity so memoised results don't re-render. Stays signed out unless `enabled`. */
+export function useAccount(enabled: boolean): Account {
     const [user, setUser] = useState<SessionUser | null>(null);
     const [loading, setLoading] = useState(true);
     const [jobs, setJobs] = useState<JobView[]>([]);
@@ -48,11 +48,12 @@ export function useAccount(): Account {
     }, [refresh]);
 
     useEffect(() => {
+        if (!enabled) return;
         void refresh();
         return () => {
             latestRefresh.current += 1;
         };
-    }, [refresh]);
+    }, [enabled, refresh]);
 
     const jobEnded = useCallback(
         (ended: JobView) => {
