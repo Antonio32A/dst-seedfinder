@@ -308,7 +308,7 @@ def pvoronoi_all(+build: Builds.Build, as: List<&2, String>, +seed: U32, +window
 
 def roads_grid(+windows: Bool, +w: TileWorld.World, +lists: List<&2, List<&2, U32>>) -> Grid.Grid:
   +isl = TileConnect.islands(w, False{})
-  TileRoads.draw_roads(windows, TileRoads.roads(windows, w, isl), TileConnect.force(w, isl, TileSeparate.separate(w, TileConvert.paint(w, lists))))
+  TileRoads.draw_roads(TileRoads.roads(windows, w, isl), TileConnect.force(w, isl, TileSeparate.separate(w, TileConvert.paint(w, lists))))
 
 def populate_attempt(+build: Builds.Build, +seed: U32, +windows: Bool, +a: String, +lines: List<&2, String>) -> List<&2, String>:
   +w = TileInput.world_of(a, lines)

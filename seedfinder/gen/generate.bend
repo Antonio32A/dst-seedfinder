@@ -443,7 +443,7 @@ def rng_after_land(+build: Builds.Build, +c: Seed, +s: StoryGraph.St, +k: GenGra
 def tile_grid(+windows: Bool, +w: TileWorld.World, +lists: List<&2, List<&2, U32>>) -> Grid.Grid & List<&2, List<&2, TileWorld.Point>>:
   +isl = TileConnect.islands(w, False{})
   +roads = TileRoads.roads(windows, w, isl)
-  (TileRoads.draw_roads(windows, roads, TileConnect.force(w, isl, TileSeparate.separate(w, TileConvert.paint(w, lists)))), roads)
+  (TileRoads.draw_roads(roads, TileConnect.force(w, isl, TileSeparate.separate(w, TileConvert.paint(w, lists)))), roads)
 
 # The land context: the RNG at ConvertToTileMap is the story's RNG at Commit (the flag digests replay its variant draws).
 def land_context(+c: Seed, +s: StoryGraph.St, +k: GenGraph.Klei, +sites: Points.Sites, +w: U32, +tracing: Bool) -> PopulateState.Ctx:

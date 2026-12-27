@@ -229,7 +229,7 @@ def forced(t: Tiles, +w: TileWorld.World, +isl: TileConnect.Islands) -> Tiles:
 def roads_drawn(t: Tiles, +windows: Bool, +w: TileWorld.World, +isl: TileConnect.Islands) -> Tiles:
   match t:
     case Tiles{g, +lines}:
-      Tiles{TileRoads.draw_roads(windows, TileRoads.roads(windows, w, isl), g), lines}
+      Tiles{TileRoads.draw_roads(TileRoads.roads(windows, w, isl), g), lines}
 
 def tiles_lines(t: Tiles) -> List<&2, String>:
   match t:

@@ -161,10 +161,10 @@ def with_roads(t: Traced, +rs: List<&2, List<&2, TileWorld.Point>>, +c: Context)
     case Traced{g, lines}:
       Traced{g, List.append(&2, String, List.reverse(&2, String, road_lines(rs, context_attempt(c), 0)), lines)}
 
-def drawn(t: Traced, +rs: List<&2, List<&2, TileWorld.Point>>, +windows: Bool) -> Traced:
+def drawn(t: Traced, +rs: List<&2, List<&2, TileWorld.Point>>) -> Traced:
   match t:
     case Traced{g, lines}:
-      Traced{TileRoads.draw_roads(windows, rs, g), lines}
+      Traced{TileRoads.draw_roads(rs, g), lines}
 
 def context_windows(+c: Context) -> Bool:
   match c:
@@ -176,7 +176,7 @@ def tiles_world(+w: TileWorld.World, +c: Context) -> List<&2, String>:
   +rs = TileRoads.roads(context_windows(c), w, isl)
   separate = digest(separated(digest(Traced{TileConvert.convert(w), Nil{}}, c, "ConvertToTileMap"), w), c, "SeparateIslands")
   force = digest(forced(landmass_lines(separate, isl, c), w, isl), c, "ForceConnectivity")
-  tiles_done(digest(drawn(with_roads(force, rs, c), rs, context_windows(c)), c, "DrawRoads"))
+  tiles_done(digest(drawn(with_roads(force, rs, c), rs), c, "DrawRoads"))
 
 def tiles_attempt(+seed: U32, +windows: Bool, +a: String, +lines: List<&2, String>) -> List<&2, String>:
   tiles_world(TileInput.world_of(a, lines), Context{seed, windows, a, TileInput.num("before", TileInput.first_fields(TileInput.of_attempt("tmap", a, lines)))})

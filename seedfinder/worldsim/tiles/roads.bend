@@ -1,7 +1,5 @@
 import Base
 import ../../f32/ops.bend as F32Ops
-import ../../f64/repr.bend as F64Repr
-import ../../f64/arith.bend as F64Arith
 import ../../data/constants.bend as Constants
 import ../../data/tile_groups.bend as TileGroupsData
 import ./groups.bend as TileGroups
@@ -576,7 +574,7 @@ def step_width(+noise: F32) -> F32:
     + ((param(TileGroupsData.road_max_width_bits()) - param(TileGroupsData.road_min_width_bits())) * noise + param(TileGroupsData.road_min_width_bits())) : F32)
 
 type Raster is Data:
-  Raster{windows: Bool, tile: U32, ox: F32, oy: F32}
+  Raster{tile: U32, ox: F32, oy: F32}
 
 def mark_got(got: Grid.Grid & U32, +i: U32, +tile: U32) -> Grid.Grid:
   (g, +old) = got
@@ -610,50 +608,19 @@ def walk(n: Nat, g: Grid.Grid, +k: Walker, +tile: U32) -> Grid.Grid:
           walk(p, mark(g, ix, iy, tile), Walker{Bool.pick(U32, up, ix, (ix + sx : U32)), Bool.pick(U32, up, (iy + sy : U32), iy),
             sx, sy, dx, dy, Bool.pick(F32, up, (err - dx : F32), (err + dy : F32))}, tile)
 
-def f64_of(+v: F32) -> F64Repr.F64:
-  F32Ops.to_f64(v)
-
 def inf() -> F32:
   F32Ops.from_bits(inf_bits())
 
 def floor_int(+v: F32) -> U32:
   SiteTiles.trunc_wrap(F32.floor(v))
 
-def x_gap(forward: Bool, +x0: F32, +fx: F32) -> F64Repr.F64:
-  match forward:
-    case True{}:
-      F64Arith.sub(F64Arith.add(f64_of(fx), F64Repr.one()), f64_of(x0))
-    case False{}:
-      F64Arith.sub(f64_of(x0), f64_of(fx))
-
-def x_err(windows: Bool, +x0: F32, +fx: F32, +dy: F32, +forward: Bool) -> F32:
-  match windows:
-    case True{}:
-      Bool.pick(F32, forward, (((fx + 1.0) - x0) * dy : F32), ((x0 - fx) * dy : F32))
-    case False{}:
-      F32Ops.from_f64(F64Arith.mul(x_gap(forward, x0, fx), f64_of(dy)))
-
-def y_gap(down: Bool, +y0: F32, +fy: F32) -> F64Repr.F64:
-  match down:
-    case True{}:
-      F64Arith.sub(f64_of(y0), f64_of(fy))
-    case False{}:
-      F64Arith.sub(F64Arith.add(f64_of(fy), F64Repr.one()), f64_of(y0))
-
-def y_err(windows: Bool, +err: F32, +y0: F32, +fy: F32, +dx: F32, +down: Bool) -> F32:
-  match windows:
-    case True{}:
-      Bool.pick(F32, down, (err + (0.0 - (y0 - fy) * dx) : F32), (err + (0.0 - ((fy + 1.0) - y0) * dx) : F32))
-    case False{}:
-      F32Ops.from_f64(F64Arith.sub(f64_of(err), F64Arith.mul(y_gap(down, y0, fy), f64_of(dx))))
-
 def signed_positive(+n: U32) -> Bool:
   U32.is_ne(n, 0) && (n < 2147483648 : U32)
 
-# RoadRaster::Line: the grid traversal from (x0, y0) to (x1, y1), with the platform's initial error term.
+# RoadRaster::Line: the grid traversal from (x0, y0) to (x1, y1), in single precision on both platforms.
 def line(g: Grid.Grid, +r: Raster, +x0: F32, +y0: F32, +x1: F32, +y1: F32) -> Grid.Grid:
   match r:
-    case Raster{+windows, +tile, _, _}:
+    case Raster{+tile, _, _}:
       +dx = F32.abs((x1 - x0 : F32))
       +dy = F32.abs((y1 - y0 : F32))
       +fx = F32.floor(x0)
@@ -664,12 +631,12 @@ def line(g: Grid.Grid, +r: Raster, +x0: F32, +y0: F32, +x1: F32, +y1: F32) -> Gr
       +forward = (x0 < x1 : F32)
       +sx = Bool.pick(U32, flat_x, 0, Bool.pick(U32, forward, 1, 4294967295))
       +nx = Bool.pick(U32, flat_x, 1, Bool.pick(U32, forward, (floor_int(x1) - ix + 1 : U32), (ix - floor_int(x1) + 1 : U32)))
-      +ex = Bool.pick(F32, flat_x, inf(), x_err(windows, x0, fx, dy, forward))
+      +ex = Bool.pick(F32, flat_x, inf(), (Bool.pick(F32, forward, ((fx + 1.0) - x0 : F32), (x0 - fx : F32)) * dy : F32))
       +flat_y = F32.is_eq(dy, 0.0)
       +down = (y1 <= y0 : F32)
       +sy = Bool.pick(U32, flat_y, 0, Bool.pick(U32, down, 4294967295, 1))
       +n = Bool.pick(U32, flat_y, nx, Bool.pick(U32, down, (nx + (iy - floor_int(y1)) : U32), (nx + (floor_int(y1) - iy) : U32)))
-      +err = Bool.pick(F32, flat_y, (ex - inf() : F32), y_err(windows, ex, y0, fy, dx, down))
+      +err = Bool.pick(F32, flat_y, (ex - inf() : F32), (ex - Bool.pick(F32, down, (y0 - fy : F32), ((fy + 1.0) - y0 : F32)) * dx : F32))
       walk(Bool.pick(Nat, signed_positive(n), U32.to_nat(Bool.pick(U32, (n < 1048576 : U32), n, 1048576)), 0n), g,
         Walker{ix, iy, sx, sy, dx, dy, err}, tile)
 
@@ -685,12 +652,12 @@ def corner_y(+f: Frame, +neg: Bool, +o: F32) -> F32:
 
 def raster_ox(+r: Raster) -> F32:
   match r:
-    case Raster{_, _, +ox, _}:
+    case Raster{_, +ox, _}:
       ox
 
 def raster_oy(+r: Raster) -> F32:
   match r:
-    case Raster{_, _, _, +oy}:
+    case Raster{_, _, +oy}:
       oy
 
 # DrawRoadQuad: the outline of the quad between two frames (4 lines).
@@ -811,11 +778,11 @@ def roads_loop(rs: List<&2, List<&2, TileWorld.Point>>, g: Grid.Grid, +r: Raster
     case Con{+pts, rest}:
       roads_loop(rest, road(Nat.is_ge(List.length(&2, TileWorld.Point, pts), 2n), g, r, perm, pts), r, perm)
 
-def raster_for(+windows: Bool, +w: U32, +h: U32) -> Raster:
-  Raster{windows, TileGroupsData.tile_dirt(), (U32.to_f32(w) * (0.0 - 0.5 : F32) * 4.0 - 2.0 : F32), (U32.to_f32(h) * (0.0 - 0.5 : F32) * 4.0 - 2.0 : F32)}
+def raster_for(+w: U32, +h: U32) -> Raster:
+  Raster{TileGroupsData.tile_dirt(), (U32.to_f32(w) * (0.0 - 0.5 : F32) * 4.0 - 2.0 : F32), (U32.to_f32(h) * (0.0 - 0.5 : F32) * 4.0 - 2.0 : F32)}
 
 # DrawRoads(join_islands, DIRT) over GetRoads' polylines.
-def draw_roads(+windows: Bool, +rs: List<&2, List<&2, TileWorld.Point>>, g: Grid.Grid) -> Grid.Grid:
+def draw_roads(+rs: List<&2, List<&2, TileWorld.Point>>, g: Grid.Grid) -> Grid.Grid:
   match g:
     case Grid.Grid{cells, +w, +h}:
-      roads_loop(rs, Grid.Grid{cells, w, h}, raster_for(windows, w, h), perm_table())
+      roads_loop(rs, Grid.Grid{cells, w, h}, raster_for(w, h), perm_table())
