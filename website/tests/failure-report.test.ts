@@ -25,7 +25,7 @@ const REPORT: FailureReport = {
     chunk: { from: 1024, to: 2047 },
     stderr: ["warning: slow start", GLUE_LINE],
     counts: { decided: 640, prefiltered: 900, generated: 12, hits: 1 },
-    request: { threads: 4, wanted: 10, startSeed: 0, timings: false, config: '{"build":756039}' },
+    request: { threads: 4, wanted: 10, startSeed: 0, mode: "fast", timings: false, config: '{"build":756039}' },
     environment: {
         userAgent: "Mozilla/5.0 Test",
         cores: 8,
@@ -97,7 +97,7 @@ describe("the failure report", () => {
             'Worker error: "Uncaught [object ErrorEvent]" at https://seeds.example/assets/local-search.worker.js:1:42',
             "Chunk: seeds 1024 to 2047",
             "Progress: decided 640, prefiltered 900, worlds generated 12, hits 1",
-            "Request: threads 4, wanted 10, start seed 0, timings off",
+            "Request: threads 4, wanted 10, start seed 0, mode fast, timings off",
             "Browser: Mozilla/5.0 Test",
             "Cores: 8, device memory: unknown, cross-origin isolated: yes",
             "JS heap: 120 MB used, 200 MB total, 4096 MB limit",

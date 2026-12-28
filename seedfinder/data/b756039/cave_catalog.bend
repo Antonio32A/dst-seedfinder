@@ -490,6 +490,96 @@ def key_hash(+key: U32) -> U32:
     case _:
       0
 
+# The data/layouts.bend row of a key's layout.
+def key_layout(+key: U32) -> U32:
+  match key:
+    case 1:
+      66
+    case 2:
+      147
+    case 3:
+      445
+    case 4:
+      148
+    case 5:
+      30
+    case 6:
+      36
+    case 7:
+      26
+    case 8:
+      444
+    case 9:
+      112
+    case 10:
+      114
+    case 11:
+      113
+    case 12:
+      100
+    case 13:
+      443
+    case 14:
+      107
+    case 15:
+      102
+    case 16:
+      101
+    case 17:
+      108
+    case 18:
+      442
+    case 19:
+      117
+    case 20:
+      119
+    case 21:
+      118
+    case 22:
+      111
+    case 23:
+      103
+    case 24:
+      104
+    case 25:
+      110
+    case 26:
+      99
+    case 27:
+      115
+    case 28:
+      321
+    case 29:
+      31
+    case 30:
+      20
+    case 31:
+      38
+    case 32:
+      51
+    case 33:
+      40
+    case 34:
+      41
+    case 35:
+      32
+    case 36:
+      28
+    case 37:
+      86
+    case 38:
+      87
+    case 39:
+      39
+    case 40:
+      67
+    case 41:
+      80
+    case 42:
+      42
+    case _:
+      0
+
 def key_count_of(+key: U32) -> U32:
   match key:
     case 1:

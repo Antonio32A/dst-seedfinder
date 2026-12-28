@@ -131,13 +131,6 @@ def base_statics(+build: Builds.Build, +row: U32) -> List<&2, Static>:
   +r = Rooms.room_countstaticlayouts(build, row)
   statics_of(Nat.div(List.length(&2, U32, r), 4n), r)
 
-def cave_layout_scan(+build: Builds.Build, n: Nat, +l: U32, +hash: U32) -> U32:
-  match n:
-    case 0n:
-      none()
-    case 1n+p:
-      Bool.pick(U32, U32.is_eq(Strings.hash(build, Layouts.name(build, Layouts.variant(build, l, 0))), hash), l, cave_layout_scan(build, p, (l + 1 : U32), hash))
-
 def named_layout(+build: Builds.Build, +layout: U32) -> Static:
   Static{Layouts.name(build, Layouts.variant(build, layout, 0)), 0, 1, layout}
 
@@ -146,7 +139,7 @@ def piece_static(+build: Builds.Build, resolved: Bool, +name: U32, +layout: U32)
     case True{}:
       Static{name, 0, 1, layout}
     case False{}:
-      named_layout(build, cave_layout_scan(build, U32.to_nat(Layouts.layout_count(build)), 0, CaveCatalog.key_hash(build, name)))
+      named_layout(build, CaveCatalog.key_layout(build, name))
 
 def piece_slot(+build: Builds.Build, owned: Bool, +name: U32, +layout: U32, +tail: List<&2, Static>) -> List<&2, Static>:
   match owned:

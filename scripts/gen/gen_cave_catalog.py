@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import blob  # noqa: E402
+import ids  # noqa: E402
 import model  # noqa: E402
 from gen_catalog import nibbles  # noqa: E402
 
@@ -160,11 +161,13 @@ def main():
     out.append(const("key_count", len(cat.keys)))
     out.append(u32_match("key_name", "key", [(cat.key_id(n), quoted(n)) for n in cat.keys], "String", '""'))
     out.append(u32_match("key_hash", "key", [(cat.key_id(n), hashes[n]) for n in cat.keys]))
+    out.append("# The data/layouts.bend row of a key's layout.")
+    out.append(u32_match("key_layout", "key", [(cat.key_id(n), ids.layout_index(n)) for n in cat.keys]))
     out.append(u32_match("key_count_of", "key", [(cat.key_id(n), cat.fixed[n]["count"]) for n in cat.fixed]))
     rows = []
     for name, piece in cat.fixed.items():
-        ids = ", ".join(str(cat.task_id[t]) for t in piece["tasks"])
-        rows.append((cat.key_id(name), f"[{ids}]"))
+        tasks = ", ".join(str(cat.task_id[t]) for t in piece["tasks"])
+        rows.append((cat.key_id(name), f"[{tasks}]"))
     out.append("# The task set's set pieces: the tasks each may go to, in the order of the task set.")
     out.append(u32_match("fixed_tasks", "key", rows, "List<&2, U32>", "Nil{}"))
     out.append("# The task set's set_pieces table after deepcopy: node position -> key, and its size and lastfree.")

@@ -1,3 +1,4 @@
+import type { SearchMode } from "@/lib/jobs/search-mode";
 import type { SpeedCounts } from "@/lib/jobs/search-speed";
 
 export const STDERR_TAIL = 50;
@@ -34,7 +35,14 @@ export interface FailureReport {
     chunk: { from: number; to: number } | null;
     stderr: readonly string[];
     counts: SpeedCounts & { hits: number };
-    request: { threads: number; wanted: number; startSeed: number; timings: boolean; config: string };
+    request: {
+        threads: number;
+        wanted: number;
+        startSeed: number;
+        mode: SearchMode;
+        timings: boolean;
+        config: string;
+    };
     environment: BrowserEnvironment;
 }
 
@@ -121,7 +129,7 @@ export function formatFailureReport(report: FailureReport): string {
         ...exitLines(report.exit),
         `Chunk: ${chunk ? `seeds ${chunk.from} to ${chunk.to}` : "none"}`,
         `Progress: decided ${counts.decided}, prefiltered ${counts.prefiltered}, worlds generated ${counts.generated}, hits ${counts.hits}`,
-        `Request: threads ${request.threads}, wanted ${request.wanted}, start seed ${request.startSeed}, timings ${request.timings ? "on" : "off"}`,
+        `Request: threads ${request.threads}, wanted ${request.wanted}, start seed ${request.startSeed}, mode ${request.mode}, timings ${request.timings ? "on" : "off"}`,
         ...environmentLines(report.environment),
         `Config: ${request.config}`,
         `Last stderr lines (${stderr.length}):`,

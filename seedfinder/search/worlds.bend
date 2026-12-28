@@ -25,10 +25,12 @@ import ../data/builds.bend as Builds
 type Ctx is Data:
   Ctx{start: U32, total: Nat, limit: U32, time_ms: Nat, json: Bool, config: ShardSearch.Search, dir: String, started: Nat, timings: Bool}
 
+# What a candidate comes to: a hit, no match, no usable dump, or dropped by the fast search before its world was built.
 type Verdict is Data:
   Hit{fields: String}
   Miss{}
   Absent{}
+  Skipped{}
 
 # The scan so far: next seed and seeds left to scan by part A, seeds decided from the start, hits (JSON objects of
 # the job result), the stop code (0 running, 1 limit, 2 end, 3 time), missing dumps, and the pending candidates.
@@ -178,6 +180,13 @@ def hit_object(+seed: U32, v: Verdict) -> List<&2, String>:
 def is_hit(v: Verdict) -> Bool:
   match v:
     case Hit{_}:
+      True{}
+    case _:
+      False{}
+
+def is_skipped(v: Verdict) -> Bool:
+  match v:
+    case Skipped{}:
       True{}
     case _:
       False{}
@@ -490,7 +499,7 @@ def hunt(+build: Builds.Build, fuel: Nat, h: Hunt, +ctx: Ctx, +pace: Pace) -> IO
 # world find --worlds DIR for a config with parts B-E (docs/config.md section 8 output).
 def run(+build: Builds.Build, +q: Args.Query, +config: ShardSearch.Search, +dir: String) -> IO(Unit):
   match q:
-    case Args.Query{+start, +total, +limit, +time_ms, +json, _, _, _, _, +timings, _}:
+    case Args.Query{+start, +total, +limit, +time_ms, +json, _, _, _, _, +timings, _, _}:
       do IO<Unit>:
         +started : Nat <- IO.now()
         hunt(build, Nat.add(Nat.add(total, Nat.div(total, chunk_size())), 4n), Hunt{start, total, 0n, 0, Nil{}, 0, 0, Nil{}},

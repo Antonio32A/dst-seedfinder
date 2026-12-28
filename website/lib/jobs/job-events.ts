@@ -1,5 +1,7 @@
 import type { SeedfinderConfig } from "@/lib/config/seedfinder-config";
 import type { SearchHit } from "./job-result";
+import type { SearchMode } from "./search-mode";
+import type { SeedCounts } from "./search-seeds";
 import type { SearchSpeeds } from "./search-speed";
 import type { SearchTimings } from "./search-timings";
 
@@ -25,12 +27,13 @@ export interface WorldProgress {
     generating: number;
 }
 
-/** `timings` only with `--verbose-timings`. */
+/** `seeds` only with `--mode`, `timings` only with `--verbose-timings`. */
 export interface JobProgress {
     scanned: number;
     hits: number;
     worlds?: WorldProgress;
     speeds?: SearchSpeeds;
+    seeds?: SeedCounts;
     timings?: SearchTimings;
 }
 
@@ -39,6 +42,7 @@ export interface JobView {
     status: JobStatus;
     config: SeedfinderConfig;
     wanted: number;
+    mode: SearchMode;
     maxCost: number;
     cost: number | null;
     createdAt: string;

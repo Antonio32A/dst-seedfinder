@@ -68,11 +68,13 @@ tunnel. Otherwise test them on the deployed Worker and watch `npx wrangler tail 
 ```sh
 npx wrangler login
 npx wrangler secret bulk secrets.env
-npm run build && npm run deploy
 npx wrangler d1 migrations apply dst-seedfinder --remote
+npm run build && npm run deploy
 ```
 
-Apply new migrations (`migrations/`) with the last command whenever one is added.
+Apply new migrations (`migrations/`) before deploying the site that needs them. A runner image is best pushed and set
+as `RUNNER_IMAGE` before that deploy too: the site refuses to run a search on a runner that doesn't pass on its mode,
+and refunds it.
 
 ## Map link previews
 

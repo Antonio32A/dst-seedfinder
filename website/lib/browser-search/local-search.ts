@@ -2,6 +2,8 @@ import type { SeedfinderConfig } from "@/lib/config/seedfinder-config";
 import type { JobStatus } from "@/lib/jobs/job-events";
 import type { SearchOutput } from "@/lib/jobs/job-result";
 import { type DoneSummary, exitKind, type OutputLine, parseOutputLine } from "@/lib/jobs/runner-output";
+import type { SearchMode } from "@/lib/jobs/search-mode";
+import type { SeedCounts } from "@/lib/jobs/search-seeds";
 import { type SearchSpeeds, SpeedMeter } from "@/lib/jobs/search-speed";
 import { inRealTime, type SearchTimings } from "@/lib/jobs/search-timings";
 import {
@@ -29,6 +31,7 @@ export interface LocalRun {
     to: number;
     limit: number;
     config: string;
+    mode: SearchMode;
     timings: boolean;
 }
 
@@ -44,6 +47,7 @@ export interface LocalSearchRequest {
     wanted: number;
     startSeed: number;
     threads: number;
+    mode: SearchMode;
     /** Runs every chunk with `--verbose-timings`. */
     timings: boolean;
 }
@@ -53,6 +57,8 @@ export interface LocalSearchState {
     status: Extract<JobStatus, "starting" | "running" | "done" | "failed" | "cancelled">;
     search: SearchOutput;
     speeds: SearchSpeeds | null;
+    /** Over every chunk, also the ones ahead of the seeds `search` has decided. */
+    seeds: SeedCounts | null;
     timings: SearchTimings | null;
     generatesWorlds: boolean;
     error: string | null;
@@ -99,6 +105,7 @@ export function startLocalSearch(request: LocalSearchRequest, onChange: (state: 
             status,
             search: timings ? { ...scan.output(), timings } : scan.output(),
             speeds: meter?.speeds() ?? null,
+            seeds: scan.seedCounts(),
             timings,
             generatesWorlds,
             error,
@@ -141,7 +148,8 @@ export function startLocalSearch(request: LocalSearchRequest, onChange: (state: 
         Object.assign(slot, { chunk, startedAt: performance.now(), summary: null, configError: null, lastError: null });
         if (chunk === null || module === null) return;
         const { from, to } = chunk;
-        const run: LocalRun = { module, from, to, limit: request.wanted, config, timings: request.timings };
+        const { wanted: limit, mode, timings } = request;
+        const run: LocalRun = { module, from, to, limit, config, mode, timings };
         slot.worker.postMessage(run);
     };
 
@@ -154,14 +162,35 @@ export function startLocalSearch(request: LocalSearchRequest, onChange: (state: 
         generatesWorlds ||= progress.worlds !== undefined;
     };
 
+    const readParsed = (slot: Slot, chunk: Chunk, parsed: OutputLine) => {
+        switch (parsed.kind) {
+            case "hit":
+                chunk.hits.push(parsed.hit);
+                break;
+            case "progress":
+                progressed(chunk, parsed);
+                break;
+            case "seeds":
+                chunk.seeds = parsed.seeds;
+                break;
+            case "timings":
+                chunk.timings = parsed.timings;
+                break;
+            case "done":
+                slot.summary = parsed.summary;
+                break;
+            case "error":
+                slot.configError = parsed.error;
+                break;
+            case "speed":
+                break;
+        }
+    };
+
     const readLine = (slot: Slot, chunk: Chunk, { line, stderr }: Extract<WorkerMessage, { type: "line" }>) => {
         const parsed = parseOutputLine(line);
-        if (parsed?.kind === "hit") chunk.hits.push(parsed.hit);
-        if (parsed?.kind === "progress") progressed(chunk, parsed);
-        if (parsed?.kind === "timings") chunk.timings = parsed.timings;
-        if (parsed?.kind === "done") slot.summary = parsed.summary;
-        if (parsed?.kind === "error") slot.configError = parsed.error;
-        if (stderr && parsed === null) slot.lastError = line;
+        if (parsed !== null) readParsed(slot, chunk, parsed);
+        else if (stderr) slot.lastError = line;
     };
 
     const exited = (slot: Slot, chunk: Chunk, { code, error: crash }: Extract<WorkerMessage, { type: "exit" }>) => {

@@ -36,7 +36,7 @@ request() {
 
 fetch_config() {
     while :; do
-        request "$config"
+        request "$config" --header "X-Mode: ${JOB_MODE:-lossless}"
         case $status in
         200) return ;;
         410) exit 0 ;;
@@ -50,6 +50,7 @@ start_search() {
     : >"$output"
     set --
     [ "${JOB_VERBOSE_TIMINGS:-0}" = 1 ] && set -- --verbose-timings
+    [ -n "${JOB_MODE:-}" ] && set -- "$@" --mode "$JOB_MODE"
     (
         {
             seedfinder world find --start-seed "$JOB_START_SEED" \

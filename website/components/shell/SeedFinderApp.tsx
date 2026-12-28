@@ -36,6 +36,7 @@ import {
 } from "@/lib/criteria/search-state";
 import { clamp } from "@/lib/criteria/state-helpers";
 import { DEFAULT_MAX_COST, isValidMaxCost } from "@/lib/jobs/credits";
+import { DEFAULT_SEARCH_MODE, SEARCH_MODES, type SearchMode } from "@/lib/jobs/search-mode";
 import Intro from "./Intro";
 import Presets from "./Presets";
 import SiteHeader from "./SiteHeader";
@@ -47,6 +48,7 @@ interface StoredSearch extends StoredThreads {
     wanted: unknown;
     maxCost: unknown;
     target?: unknown;
+    mode?: unknown;
 }
 
 interface RestoredSearch {
@@ -54,6 +56,7 @@ interface RestoredSearch {
     wanted: number;
     maxCost: number;
     target: SearchTarget;
+    mode: SearchMode;
     cpuThreads: number | null;
 }
 
@@ -65,7 +68,8 @@ function readStored(cores: number): RestoredSearch | null {
         const wanted = WANTED_OPTIONS.find((option) => option === stored.wanted) ?? DEFAULT_WANTED;
         const maxCost = isValidMaxCost(stored.maxCost) ? stored.maxCost : DEFAULT_MAX_COST;
         const target = SEARCH_TARGETS.find((option) => option === stored.target) ?? DEFAULT_SEARCH_TARGET;
-        return { config: stored.config, wanted, maxCost, target, cpuThreads: chosenThreads(stored, cores) };
+        const mode = SEARCH_MODES.find((option) => option === stored.mode) ?? DEFAULT_SEARCH_MODE;
+        return { config: stored.config, wanted, maxCost, target, mode, cpuThreads: chosenThreads(stored, cores) };
     } catch {
         return null;
     }
@@ -76,6 +80,7 @@ export default function SeedFinderApp({ cloud }: { cloud: boolean }) {
     const [wanted, setWanted] = useState(DEFAULT_WANTED);
     const [maxCost, setMaxCost] = useState(DEFAULT_MAX_COST);
     const [target, setTarget] = useState<SearchTarget>(DEFAULT_SEARCH_TARGET);
+    const [mode, setMode] = useState<SearchMode>(DEFAULT_SEARCH_MODE);
     const [cores, setCores] = useState(1);
     const [cpuThreads, setCpuThreads] = useState<number | null>(null);
     const [browserSupported, setBrowserSupported] = useState<boolean | null>(null);
@@ -114,6 +119,7 @@ export default function SeedFinderApp({ cloud }: { cloud: boolean }) {
         if (stored) {
             setWanted(stored.wanted);
             setMaxCost(stored.maxCost);
+            setMode(stored.mode);
             setCpuThreads(stored.cpuThreads);
         }
         if (shared !== null) {
@@ -126,10 +132,11 @@ export default function SeedFinderApp({ cloud }: { cloud: boolean }) {
     useEffect(() => {
         if (!restored) return;
         try {
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ config, wanted, maxCost, target, cpuThreads }));
+            const stored = { config, wanted, maxCost, target, mode, cpuThreads };
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
         } catch {
         }
-    }, [config, wanted, maxCost, target, cpuThreads, restored]);
+    }, [config, wanted, maxCost, target, mode, cpuThreads, restored]);
 
     const changeShard = (shard: Shard) => {
         const switched = switchShard(state, shard);
@@ -182,6 +189,8 @@ export default function SeedFinderApp({ cloud }: { cloud: boolean }) {
                             cloud={cloud}
                             target={cloud ? target : "browser"}
                             onTargetChange={setTarget}
+                            mode={mode}
+                            onModeChange={setMode}
                             maxCost={maxCost}
                             onMaxCostChange={setMaxCost}
                             browser={{

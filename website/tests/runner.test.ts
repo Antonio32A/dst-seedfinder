@@ -6,6 +6,7 @@ import {
     api,
     chunkedBody,
     db,
+    issuedEnvs,
     issuedTokens,
     loadJob,
     network,
@@ -271,5 +272,75 @@ describe("after a refused rental", () => {
         expect(response.status).toBe(200);
         await response.body?.cancel();
         expect((await loadJob(search.id))?.status).toBe("running");
+    });
+});
+
+describe("the mode of a cloud search", () => {
+    const fetchConfig = ({ id, token }: StartedSearch, headers: Record<string, string>) =>
+        runner("GET", id, bearer(token), headers);
+    let session: string;
+
+    beforeAll(async () => {
+        ({ session } = await signIn());
+    });
+
+    it.each([
+        ["fast", "no mode", {}],
+        ["fast", "another mode", { "X-Mode": "lossless" }],
+        ["lossless", "another mode", { "X-Mode": "fast" }]
+    ] as const)("fails a %s search on a runner with %s, for free", async (mode, _, headers) => {
+        const search = await startSearch(session, { mode });
+        const refused = await fetchConfig(search, headers);
+        expect(refused.status).toBe(409);
+        expect(await refused.text()).toBe("This runner can't run the search's mode.");
+        const settled = await until(async () => {
+            const row = await loadJob(search.id);
+            return row?.cost === null ? null : row;
+        });
+        expect(settled).toMatchObject({
+            status: "failed",
+            mode,
+            cost: 0,
+            started_at: null,
+            result: null,
+            error: "The search machine can't run this search mode yet. Your credits were refunded."
+        });
+        await expectRefused(await fetchConfig(search, { "X-Mode": mode }), 410);
+    });
+
+    it.each([
+        ["a runner from before search modes", {}],
+        ["one that names the mode", { "X-Mode": "lossless" }]
+    ])("runs a lossless search on %s", async (_, headers) => {
+        const search = await startSearch(session);
+        expect(issuedEnvs(search.id).map(({ JOB_MODE }) => JOB_MODE)).toEqual(["lossless"]);
+        const response = await fetchConfig(search, headers);
+        expect(response.status).toBe(200);
+        await response.body?.cancel();
+        expect((await loadJob(search.id))?.status).toBe("running");
+        const cancelled = await api(`/api/jobs/${search.id}/cancel`, { method: "POST", session });
+        expect(cancelled.status).toBe(200);
+    });
+
+    it.each([
+        ["with its done line", 'done {"scanned":64,"last_scanned":63,"next_seed":64,"hits":0,"stopped":"time","candidates":9,"skipped":7}\n', "1"],
+        ["without one", "", "139"]
+    ])("keeps a fast search's skipped seeds, %s", async (_, done, exit) => {
+        const search = await startSearch(session, { mode: "fast" });
+        expect(issuedEnvs(search.id).map(({ JOB_MODE }) => JOB_MODE)).toEqual(["fast"]);
+        const response = await fetchConfig(search, { "X-Mode": "fast" });
+        expect(response.status).toBe(200);
+        await response.body?.cancel();
+        const output = "search: scanned 64, levels 128, worlds 9, generating 2, hits 0\n"
+            + 'seeds {"scanned":64,"candidates":9,"skipped":7}\n';
+        const posted = await runner("POST", search.id, bearer(search.token), { "X-Exit": exit }, output + done);
+        expect(posted.status).toBe(200);
+        const settled = await until(async () => {
+            const row = await loadJob(search.id);
+            return row?.cost === null ? null : row;
+        });
+        expect(JSON.parse(settled!.result!)).toMatchObject({ scanned: 64, next_seed: 64, candidates: 9, skipped: 7 });
+        const shown = await api(`/api/jobs/${search.id}`, { session });
+        expect(await shown.json()).toMatchObject({ job: { mode: "fast", result: { skipped: 7 } } });
     });
 });

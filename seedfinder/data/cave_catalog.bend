@@ -140,6 +140,18 @@ def key_hash(+build: Builds.Build, +key: U32) -> U32:
     case Builds.Build{+number}:
       key_hash_of_number(number, key)
 
+def key_layout_of_number(+number: U32, +key: U32) -> U32:
+  match number:
+    case 756039:
+      B756039CaveCatalog.key_layout(key)
+    case _:
+      B757748CaveCatalog.key_layout(key)
+
+def key_layout(+build: Builds.Build, +key: U32) -> U32:
+  match build:
+    case Builds.Build{+number}:
+      key_layout_of_number(number, key)
+
 def key_count_of_of_number(+number: U32, +key: U32) -> U32:
   match number:
     case 756039:

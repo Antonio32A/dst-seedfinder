@@ -24,6 +24,7 @@ import {
 import { describeWitness, plural } from "@/lib/jobs/witness-text";
 import { mapPath } from "@/lib/world-map/map-route";
 import SearchTimings from "./SearchTimings";
+import { skippedSeeds } from "./seed-rows";
 
 export type ShownJob = Pick<JobView, "status" | "config" | "result" | "error">;
 
@@ -48,6 +49,8 @@ const NO_HITS_TEXT: Record<StopReason, string> = {
     time: "No seed matched before the max cost ran out.",
     end: "No seed matches. Every seed was checked."
 };
+
+const NO_HITS_AFTER_SKIPPING = "No seed matched, but the skipped ones weren't fully checked.";
 
 const CONTINUABLE = new Set<StopReason | undefined>(["limit", "time"]);
 
@@ -181,7 +184,7 @@ const HitRow = memo(function HitRow({ hit, platform, config, showOption, onCopy 
 });
 
 function ScanSummary({ search }: { search: SearchOutput }) {
-    const { hits, scanned, stopped } = search;
+    const { hits, scanned, skipped, stopped } = search;
     const range = scannedRange(search);
     return (
             <div className="results__summary">
@@ -195,8 +198,15 @@ function ScanSummary({ search }: { search: SearchOutput }) {
                             {range && <span className="muted"> (seeds {range.join("-")})</span>}
                         </p>
                 )}
+                {skipped !== undefined && skipped > 0 &&
+                        <p>Skipped {skippedSeeds(skipped)} early to search faster, some of them could match</p>}
             </div>
     );
+}
+
+function noHitsText({ skipped, stopped }: SearchOutput): string {
+    if (stopped === undefined) return "No seed matched.";
+    return stopped === "end" && skipped ? NO_HITS_AFTER_SKIPPING : NO_HITS_TEXT[stopped];
 }
 
 function HitList({ hits, platform, config, showOption, onCopy }: {
@@ -262,7 +272,7 @@ function SearchFurther({ startSeed, further }: { startSeed: number; further: Job
 function SearchSummary({ job, search, onCopy, further }: JobResultsProps & { search: SearchOutput }) {
     const { hits, stopped, next_seed: nextSeed } = search;
     const canContinue = CONTINUABLE.has(stopped) && nextSeed !== null && job.status === "done";
-    const emptyText = ACTIVE_TEXT[job.status] ?? (stopped ? NO_HITS_TEXT[stopped] : "No seed matched.");
+    const emptyText = ACTIVE_TEXT[job.status] ?? noHitsText(search);
     return (
             <div className="results">
                 <ScanSummary search={search}/>

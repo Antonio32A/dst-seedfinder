@@ -90,6 +90,9 @@ build/seedfinder selftest --cases 20000000                                      
   `PLAN` section); a dump without the one it needs counts as missing.
 - `--kk native|bend`: the layout engine and the Voronoi builds that follow each pass (native C in `native/`), `bend`
   is the slow reference port of both (also on `gen`).
+- `--mode lossless|fast`: `fast` drops a seed when the room positions of one of its attempts rule every filter out
+  (`filters/bounds.bend`, `search/screen.bend`, checked at the stage `tiles`), so it is faster and misses some matches
+  ([docs/config.md](../docs/config.md) section 8).
 - `--verbose-timings`: adds a `timings {json}` line to stderr with the time each option (world filter) takes
   ([docs/config.md](../docs/config.md) section 8). It slows the search down: only for finding out what makes one slow.
 

@@ -403,16 +403,18 @@ search [--start-seed S] [--limit N] [--time-limit T] [--json] CONFIG.json
 | `--limit N` | 1..100 | 100 | Stop after N hits. |
 | `--time-limit T` | seconds > 0, fractional (ms precision) | none | Stop once T seconds have passed. It's checked between batches, so it may overshoot slightly. Work in flight at the deadline is dropped and counts as not scanned. |
 | `--json` | | off | Print only the job result object (below) instead of lines. |
+| `--mode M` | `lossless`, `fast` | none | How to search (below). Without it the search is lossless and prints nothing about the mode. |
 
 `seedfinder world find` implements this (see `seedfinder/README.md` for its extra flags). With `--worlds DIR`, it
 decides seeds on world dumps ([world-dump.md](world-dump.md)) instead of generating them, like `seedfinder world eval`
 does on one. The exit status is 0 with at least one hit, 1 with none, and 2 on a config, usage or runtime error.
-stderr carries progress and isn't part of the contract, apart from two lines the website reads:
+stderr carries progress and isn't part of the contract, apart from three lines the website reads:
 
 - `speed 30s: P/G/T full: P/G/T`, about once a second and once at the end: seeds whose level table was checked
   (prefiltering), candidates decided on their worlds (generation; a caves candidate can be decided before its world
   is complete, see below) and seeds decided (total), per second over the last 30 s and over the whole run. A rate
   below 100 has one decimal.
+- `seeds {json}` with `--mode`, next to the speed line: how many seeds the search went over so far (**Modes** below).
 - `timings {json}` with `--verbose-timings`, next to the speed line: where the search spent its time, per option
   (filter, in order). Each world rule is checked on a round's worlds at once between two clock reads, so the search is
   slower with it.
@@ -436,6 +438,35 @@ checked on those rules as soon as its layouts and mazes are placed and its requi
 that fails one of them in every filter is decided as no hit right away. `worlds` is the worlds checked that way,
 `misses` how many were decided so, and per option `worlds` and `rules` as above for those rules (`index` as in the
 witnesses). Without an early check (a forest search, or a filter without such a rule) it stays at zero worlds.
+
+**Modes.** A lossless search finds every match. A fast search goes over the seeds faster but misses some matches, and
+never reports a wrong one: its hits are the lossless search's with some left out, in the same order. It gains the most
+from short distances (about twice the matches in the same time, with a third of them missed) and little from loose
+filters. The game tries up to 5 layouts per seed and keeps the first one that works out. A fast search looks at the room
+positions of each try, before the rest of it is generated, and drops the seed when they already rule out every filter. A
+later try could still have matched, and those are the matches it misses. The same search always drops the same seeds.
+
+A filter is ruled out when one of these rules can't hold any more, by where the rooms and set pieces that can have
+its prefabs are:
+
+- `counts` with a `min` of 1 or more: nothing in the layout can have the prefab. With `near`, no place that can have
+  it is within reach.
+- `distances` with a `max`: no two places that can have the prefabs are close enough, in a straight line (a walk is
+  never shorter) and with free wormholes or pillars where the rule allows them.
+- `routes`: no start has every stop, and the end, near enough.
+
+Other rules (`tiles`, `bridges`, `islands`, `placed` set pieces, a distance with only a `min`, a count without a `min`),
+and prefabs that can be anywhere (in the ocean, for example), rule nothing out. When some filter only has those, a fast
+search is a lossless one. `--mode` changes nothing for a search of level tables only or with `--worlds`.
+
+```
+seeds {"scanned": C, "candidates": M, "skipped": K}
+```
+
+`scanned` is as in the result below: the first C seeds of the scan order are decided. `candidates` counts those of them
+whose level table matches `generation`, and `skipped` the candidates a fast search dropped (0 in a lossless one). So
+about `(M - K) / C` of all seeds need their whole world generated. The result (`done` and `--json`) ends with
+the same `candidates` and `skipped`. A search of level tables only prints neither.
 
 **Line mode.** Every hit prints as `<seed> {json}` on stdout, in scan order. Each is printed once it and every
 earlier seed are decided. The last line is `done {json}`:

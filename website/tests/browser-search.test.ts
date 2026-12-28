@@ -91,7 +91,7 @@ describe("a browser search whose instance runs out of memory", () => {
         });
         const states: LocalSearchState[] = [];
         const config = { build: 756039, filters: [] } as unknown as LocalSearchState["request"]["config"];
-        const request = { config, wanted: 1, startSeed: 0, threads: 3, timings: false };
+        const request = { config, wanted: 1, startSeed: 0, threads: 3, mode: "lossless" as const, timings: false };
         startLocalSearch(request, (state) => states.push(state));
         await vi.waitFor(() => expect(workers).toHaveLength(3));
         if (stderr !== null) workers[1].onmessage({ data: { type: "line", line: stderr, stderr: true } });

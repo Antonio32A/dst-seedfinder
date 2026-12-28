@@ -8,10 +8,12 @@ import ../cli/args.bend as Args
 import ./report.bend as SearchReport
 import ./worlds.bend as SearchWorlds
 import ./order.bend as SearchOrder
+import ./screen.bend as SearchScreen
 import ./bins.bend as SearchBins
 import ./speed.bend as Speed
 import ./timings.bend as Timings
 import ../filters/evaluate.bend as Evaluate
+import ../filters/bounds.bend as Bounds
 import ../filters/rules.bend as Rules
 import ../data/builds.bend as Builds
 
@@ -30,7 +32,8 @@ import ../data/builds.bend as Builds
 # sequential scan whatever the slot or thread count. A caves search with an early check (ShardSearch.Early) decides a
 # seed as a miss already when an attempt reaches JGround, passes the required prefab check as it stands (the
 # attempt is then the world: later steps only add entities) and fails an early job of every filter (whose inputs
-# are final then); every other seed goes on as before.
+# are final then); every other seed goes on as before. A fast search (--mode fast) also drops a seed as skipped when an
+# attempt reaches JTiles and no filter can match its room positions (search/screen.bend).
 
 # A slot: free, a seed with a CPU stage to run, waiting for its KK pass, with its pass's answer back, one of the
 # oldest seeds rushed this round (after its pass's answer when `back`), asking for a pass prepared for its engine (after
@@ -431,11 +434,32 @@ def is_ground(+at: GenJob.Where) -> Bool:
     case GenJob.Where{+stage, _}:
       U32.is_eq(stage, 13)
 
+def screen_filters(+screen: ShardSearch.Screen, +at: GenJob.Where) -> Maybe<&2, List<&2, List<&2, Bounds.Bound>>>:
+  match screen at:
+    case ShardSearch.Screen{_, +filters} GenJob.Where{+stage, _}:
+      Bool.pick(Maybe<&2, List<&2, List<&2, Bounds.Bound>>>, U32.is_eq(stage, 4), filters, None{})
+
+# The job, and whether the fast search drops its seed: it has just reached JTiles and no filter can match its attempt.
+def screened(+build: Builds.Build, +filters: Maybe<&2, List<&2, List<&2, Bounds.Bound>>>, job: GenJob.Job) -> GenJob.Job & Bool:
+  match filters job:
+    case Some{+bounds} GenJob.JTiles{+c, +a, +s, +k, +size, +sites, +ahead}:
+      (GenJob.JTiles{c, a, s, k, size, sites, ahead}, Bool.not(SearchScreen.possible(build, bounds, c, s, k, size, sites, ahead)))
+    case _ other:
+      (other, False{})
+
+def parked_unless(+build: Builds.Build, got: GenJob.Job & Bool, +at: GenJob.Where, +config: ShardSearch.Search, +native: Bool, +timed: Bool, +seed: U32) -> Slot:
+  (job, dropped) = got
+  match dropped:
+    case True{}:
+      Decided{seed, SearchWorlds.Skipped{}}
+    case False{}:
+      parked_at(build, is_ground(at), job, at, config, native, timed, seed)
+
 # Where a job stands after a stage transition: as `placed` puts it, after its early check when it has just reached
-# JGround.
+# JGround, or decided when the fast search drops it.
 def parked(+build: Builds.Build, got: GenJob.Job & GenJob.Where, +config: ShardSearch.Search, +native: Bool, +timed: Bool, +seed: U32) -> Slot:
   (job, +at) = got
-  parked_at(build, is_ground(at), job, at, config, native, timed, seed)
+  parked_unless(build, screened(build, screen_filters(ShardSearch.screen(config), at), job), at, config, native, timed, seed)
 
 def moved_at(+build: Builds.Build, settled: Bool, job: GenJob.Job) -> GenJob.Job:
   match settled:
@@ -458,11 +482,19 @@ def rush_parked(+build: Builds.Build, ground: Bool, job: GenJob.Job, +config: Sh
     case False{}:
       Cpu{seed, job, 0}
 
-# A rushed job after a stage transition: on in the rush, unless its early check on reaching JGround decided it (or
-# left it to the timed checks).
+def rush_unless(+build: Builds.Build, got: GenJob.Job & Bool, +at: GenJob.Where, +config: ShardSearch.Search, +timed: Bool, +seed: U32) -> Slot:
+  (job, dropped) = got
+  match dropped:
+    case True{}:
+      Decided{seed, SearchWorlds.Skipped{}}
+    case False{}:
+      rush_parked(build, is_ground(at), job, config, timed, seed)
+
+# A rushed job after a stage transition: on in the rush, unless the fast search drops it or its early check on reaching
+# JGround decided it (or left it to the timed checks).
 def rush_moved(+build: Builds.Build, got: GenJob.Job & GenJob.Where, +config: ShardSearch.Search, +timed: Bool, +seed: U32) -> Slot:
   (job, +at) = got
-  rush_parked(build, is_ground(at), job, config, timed, seed)
+  rush_unless(build, screened(build, screen_filters(ShardSearch.screen(config), at), job), at, config, timed, seed)
 
 def rushed(+build: Builds.Build, budget: Nat, slot: Slot, +config: ShardSearch.Search, +native: Bool, +timed: Bool) -> Slot:
   match budget slot:
@@ -714,17 +746,42 @@ def judged_seed(+j: SearchWorlds.Judged) -> U32:
 def judged_position(+j: SearchWorlds.Judged, +start: U32) -> Nat:
   SearchOrder.position(judged_seed(j), start)
 
+# The candidates of the decided prefix of the scan, and those of them the fast search dropped before their world was
+# built.
+type Seeds is Data:
+  Seeds{candidates: U32, skipped: U32}
+
+def seeds_with(+s: Seeds, +v: SearchWorlds.Verdict) -> Seeds:
+  match s:
+    case Seeds{+candidates, +skipped}:
+      Seeds{(candidates + 1 : U32), (skipped + Bool.to_u32(SearchWorlds.is_skipped(v)) : U32)}
+
+def seeds_fields(+s: Seeds) -> String:
+  match s:
+    case Seeds{+candidates, +skipped}:
+      "\"candidates\":" ++ U32.show(candidates) ++ ",\"skipped\":" ++ U32.show(skipped)
+
 # Hits found (JSON objects of the job result), hit lines to print, the scan position after the last hit, the stop
-# code (0 running, 1 limit, 2 end, 3 time) and the decided prefix of the scan.
+# code (0 running, 1 limit, 2 end, 3 time), the decided prefix of the scan and its seed counts.
 type Tally is Data:
-  Tally{found: U32, hits: List<&2, String>, lines: List<&2, String>, last: Nat, code: U32, scanned: Nat}
+  Tally{found: U32, hits: List<&2, String>, lines: List<&2, String>, last: Nat, code: U32, scanned: Nat, seeds: Seeds}
+
+def tally_seeds(+t: Tally, +scanned: Nat) -> String:
+  match t:
+    case Tally{_, _, _, _, _, _, +seeds}:
+      "seeds {\"scanned\":" ++ Nat.show(scanned) ++ "," ++ seeds_fields(seeds) ++ "}"
+
+def tally_scanned(+t: Tally) -> Nat:
+  match t:
+    case Tally{_, _, _, _, _, +scanned, _}:
+      scanned
 
 def tallied(+t: Tally, +seed: U32, +v: SearchWorlds.Verdict, +ctx: Ctx) -> Tally:
   match t ctx:
-    case Tally{+found, +hits, +lines, +last, _, +scanned} Ctx{+start, _, +limit, _, _, _, _, _, _, _, _}:
+    case Tally{+found, +hits, +lines, +last, _, +scanned, +seeds} Ctx{+start, _, +limit, _, _, _, _, _, _, _, _}:
       +count = (found + Bool.to_u32(SearchWorlds.is_hit(v)) : U32)
       Tally{count, List.append(&2, String, hits, SearchWorlds.hit_object(seed, v)), List.append(&2, String, lines, SearchWorlds.hit_line(seed, v)),
-        Bool.pick(Nat, SearchWorlds.is_hit(v), Nat.add(SearchOrder.position(seed, start), 1n), last), Bool.pick(U32, (count >= limit : U32), 1, 0), scanned}
+        Bool.pick(Nat, SearchWorlds.is_hit(v), Nat.add(SearchOrder.position(seed, start), 1n), last), Bool.pick(U32, (count >= limit : U32), 1, 0), scanned, seeds_with(seeds, v)}
 
 def ready(+sorted: List<&2, SearchWorlds.Judged>, +frontier: Nat, +start: U32) -> Bool:
   match sorted:
@@ -735,7 +792,7 @@ def ready(+sorted: List<&2, SearchWorlds.Judged>, +frontier: Nat, +start: U32) -
 
 def running(+t: Tally) -> Bool:
   match t:
-    case Tally{_, _, _, _, +code, _}:
+    case Tally{_, _, _, _, +code, _, _}:
       U32.is_zero(code)
 
 type Released is Data:
@@ -857,27 +914,27 @@ def first_pending(+pending: List<&2, U32>, +start: U32, +otherwise: Nat) -> Nat:
 
 def with_scanned(+t: Tally, +scanned: Nat) -> Tally:
   match t:
-    case Tally{+found, +hits, +lines, +last, +code, _}:
-      Tally{found, hits, lines, last, code, scanned}
+    case Tally{+found, +hits, +lines, +last, +code, _, +seeds}:
+      Tally{found, hits, lines, last, code, scanned, seeds}
 
 def with_code(+t: Tally, +code: U32) -> Tally:
   match t:
-    case Tally{+found, +hits, +lines, +last, _, +scanned}:
-      Tally{found, hits, lines, last, code, scanned}
+    case Tally{+found, +hits, +lines, +last, _, +scanned, +seeds}:
+      Tally{found, hits, lines, last, code, scanned, seeds}
 
 def lines_of(+t: Tally) -> List<&2, String>:
   match t:
-    case Tally{_, _, +lines, _, _, _}:
+    case Tally{_, _, +lines, _, _, _, _}:
       lines
 
 def without_lines(+t: Tally) -> Tally:
   match t:
-    case Tally{+found, +hits, _, +last, +code, +scanned}:
-      Tally{found, hits, Nil{}, last, code, scanned}
+    case Tally{+found, +hits, _, +last, +code, +scanned, +seeds}:
+      Tally{found, hits, Nil{}, last, code, scanned, seeds}
 
 def code_of(+t: Tally) -> U32:
   match t:
-    case Tally{_, _, _, _, +code, _}:
+    case Tally{_, _, _, _, +code, _, _}:
       code
 
 # Totals for the closing line: rounds, ms in the CPU phases, ms taking finished passes, KK passes finished, when the
@@ -1011,17 +1068,22 @@ type State is Type:
 
 def progress(+b: Book, +levels: Nat) -> String:
   match b:
-    case Book{_, _, +waiting, Tally{+found, _, _, _, _, +scanned}, +made, +busy, +flying, Stats{+rounds, +cpu, +take, +passes, _, +speed, _}}:
+    case Book{_, _, +waiting, Tally{+found, _, _, _, _, +scanned, _}, +made, +busy, +flying, Stats{+rounds, +cpu, +take, +passes, _, +speed, _}}:
       "search: scanned " ++ Nat.show(scanned) ++ ", levels " ++ Nat.show(levels) ++ ", worlds " ++ U32.show(made) ++ ", generating " ++ U32.show(busy)
         ++ " (kk " ++ U32.show(flying) ++ ", passes " ++ Nat.show(passes) ++ "), waiting "
         ++ Nat.show(List.length(&2, SearchWorlds.Judged, waiting)) ++ ", hits " ++ U32.show(found) ++ " (rounds " ++ Nat.show(rounds)
         ++ ", cpu " ++ Nat.show(cpu) ++ " ms, take " ++ Nat.show(take) ++ " ms)\n" ++ Speed.line(speed)
 
+# With --mode, the seed counts of the decided prefix on a line of their own.
+def counted_progress(+b: Book, +levels: Nat, +counted: Bool) -> String:
+  +tally = book_tally(b)
+  progress(b, levels) ++ Bool.pick(String, counted, "\n" ++ tally_seeds(tally, tally_scanned(tally)), "")
+
 # The speed point of the book `ms` into the run: the part-A scan's prefix, the candidates decided and the decided
 # prefix of the scan.
 def point_of(+b: Book, +ms: Nat, +ctx: Ctx) -> Speed.Point:
   match b:
-    case Book{_, _, _, Tally{_, _, _, _, _, +scanned}, +made, _, _, _}:
+    case Book{_, _, _, Tally{_, _, _, _, _, +scanned, _}, +made, _, _, _}:
       Speed.Point{ms, covered(book_scan(b), ctx), U32.to_nat(made), scanned}
 
 def worked_round(go: Bool, slots: List<&1, Slot>, +b: Book, +ready: U32, +rush: Nat, +now: Nat, +ctx: Ctx) -> State:
@@ -1029,7 +1091,7 @@ def worked_round(go: Bool, slots: List<&1, Slot>, +b: Book, +ready: U32, +rush: 
     case True{}:
       +show = due(book_stats(b), now)
       +kept = with_stats(b, Bool.pick(Stats, show, shown_at(book_stats(b), now, point_of(b, elapsed(ctx, now), ctx)), book_stats(b)))
-      State{Host{kept, slots, Nil{}}, idle(kept, ready, ctx), rush, Out{lines_of(book_tally(b)), 0, Bool.pick(String, show, progress(kept, covered(book_scan(kept), ctx)), "")}}
+      State{Host{kept, slots, Nil{}}, idle(kept, ready, ctx), rush, Out{lines_of(book_tally(b)), 0, Bool.pick(String, show, counted_progress(kept, covered(book_scan(kept), ctx), ShardSearch.counted(config_of(ctx))), "")}}
     case False{}:
       State{Host{b, slots, Nil{}}, False{}, 0n, Out{lines_of(book_tally(b)), code_of(book_tally(b)), ""}}
 
@@ -1304,7 +1366,7 @@ def print_progress(+line: String) -> IO(Unit):
 
 def scanned_at(+t: Tally, +code: U32, +total: Nat) -> Nat:
   match t:
-    case Tally{_, _, _, +last, _, +scanned}:
+    case Tally{_, _, _, +last, _, +scanned, _}:
       Bool.pick(Nat, U32.is_eq(code, 1), last, Bool.pick(Nat, U32.is_eq(code, 2), total, scanned))
 
 def stats_line(+s: Stats) -> String:
@@ -1315,18 +1377,20 @@ def stats_line(+s: Stats) -> String:
 
 def report(host: Host, +code: U32, +ctx: Ctx) -> IO(Unit):
   match host ctx:
-    case Host{Book{+sc, _, _, Tally{+found, +hits, _, +last, _, +scanned}, +made, _, _, +stats}, _, _} Ctx{+start, +total, _, _, +json, +config, +started, _, _, _, +timings}:
-      +decided = scanned_at(Tally{found, hits, Nil{}, last, code, scanned}, code, total)
+    case Host{Book{+sc, _, _, Tally{+found, +hits, _, +last, _, +scanned, +seeds}, +made, _, _, +stats}, _, _} Ctx{+start, +total, _, _, +json, +config, +started, _, _, _, +timings}:
+      +decided = scanned_at(Tally{found, hits, Nil{}, last, code, scanned, seeds}, code, total)
       +position = SearchReport.position_json(start, decided, code)
+      +extra = Bool.pick(String, ShardSearch.counted(config), "," ++ seeds_fields(seeds), "")
       do IO<Unit>:
         +now : Nat <- IO.now()
         IO.print_err("search: " ++ U32.show(made) ++ " candidates decided")
         IO.print_err(stats_line(stats))
         IO.print_err(Speed.line(Speed.ticked(stats_speed(stats), Speed.Point{Nat.sub(now, started), Nat.sub(total, scan_left(sc)), U32.to_nat(made), decided})))
+        print_progress(Bool.pick(String, ShardSearch.counted(config), tally_seeds(Tally{found, hits, Nil{}, last, code, scanned, seeds}, decided), ""))
         Timings.print_if(timings, stats_timings(stats), Nat.sub(now, started))
         IO.print(Bool.pick(String, json,
-          "{\"version\":1,\"platform\":\"" ++ SearchWorlds.platform_name(ShardSearch.windows(config)) ++ "\",\"hits\":[" ++ String.join(hits, ",") ++ "]," ++ position ++ ",\"stopped\":\"" ++ SearchReport.stop_name(code) ++ "\"}",
-          "done {" ++ position ++ ",\"hits\":" ++ U32.show(found) ++ ",\"stopped\":\"" ++ SearchReport.stop_name(code) ++ "\"}"))
+          "{\"version\":1,\"platform\":\"" ++ SearchWorlds.platform_name(ShardSearch.windows(config)) ++ "\",\"hits\":[" ++ String.join(hits, ",") ++ "]," ++ position ++ ",\"stopped\":\"" ++ SearchReport.stop_name(code) ++ "\"" ++ extra ++ "}",
+          "done {" ++ position ++ ",\"hits\":" ++ U32.show(found) ++ ",\"stopped\":\"" ++ SearchReport.stop_name(code) ++ "\"" ++ extra ++ "}"))
         SearchReport.exit_status(found)
 
 # The rounds: print the last round's hits and progress, start the passes asked for (a yield lets them reach the KK
@@ -1372,17 +1436,17 @@ def started(+ctx: Ctx) -> State:
   match ctx:
     case Ctx{+start, +total, _, _, _, +config, +now, +slots, _, _, _}:
       +stats = {Stats{0n, 0n, 0n, 0n, now, Speed.started(), Timings.with_early_jobs(Timings.started(ShardSearch.laters(config)), early_jobs_of(config))} : Stats}
-      +book = {Book{Scan{start, total, min_chunk(), Nil{}}, 0, Nil{}, Tally{0, Nil{}, Nil{}, 0n, 0, 0n}, 0, 0, 0, stats} : Book}
+      +book = {Book{Scan{start, total, min_chunk(), Nil{}}, 0, Nil{}, Tally{0, Nil{}, Nil{}, 0n, 0, 0n, Seeds{0, 0}}, 0, 0, 0, stats} : Book}
       State{Host{book, free_slots(U32.to_nat(slots)), Nil{}}, False{}, 0n, Out{Nil{}, 0, "search: " ++ U32.show(slots) ++ " slots"}}
 
 # world find on generated worlds for a config with parts B-E (docs/config.md section 8 output).
 def run(+build: Builds.Build, +q: Args.Query, +config: ShardSearch.Search) -> IO(Unit):
   match q:
-    case Args.Query{+start, +total, +limit, +time_ms, +json, _, _, _, +native, +timings, _}:
+    case Args.Query{+start, +total, +limit, +time_ms, +json, _, _, _, +native, +timings, _, +mode}:
       do IO<Unit>:
         +threads : U32 <- IO.thread_count()
         +started_ms : Nat <- IO.now()
         +slots : U32 = slots_for(threads)
         +laid : Chan(Note) <- Chan.new(Note, (slots + 2 : U32))
-        +ctx : Ctx = Ctx{start, total, limit, time_ms, json, config, started_ms, slots, native, laid, timings}
+        +ctx : Ctx = Ctx{start, total, limit, time_ms, json, ShardSearch.with_mode(config, mode), started_ms, slots, native, laid, timings}
         rounds(build, round_limit(), started(ctx), ctx)

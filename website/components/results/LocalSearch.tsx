@@ -7,6 +7,7 @@ import JobResults, { type JobResultsProps, type ShownJob } from "./JobResults";
 import LiveStats, { checkedNote } from "./LiveStats";
 import SearchSpeeds from "./SearchSpeeds";
 import SearchTimings from "./SearchTimings";
+import { seedRows } from "./seed-rows";
 
 const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
 
@@ -23,7 +24,7 @@ interface LocalSearchProps {
 }
 
 export default function LocalSearch({ state, onStop, onSearchFurther, onCopy }: LocalSearchProps) {
-    const { request, status, search, speeds, timings, generatesWorlds, error, errorReport } = state;
+    const { request, status, search, speeds, seeds, timings, generatesWorlds, error, errorReport } = state;
     const headline = HEADLINES[status];
     const scanned = search.scanned ?? 0;
 
@@ -39,6 +40,7 @@ export default function LocalSearch({ state, onStop, onSearchFurther, onCopy }: 
             value: `${COMPACT.format(scanned)} ${scanned === 1 ? "seed" : "seeds"}`,
             note: checkedNote(generatesWorlds)
         },
+        ...seedRows({ mode: request.mode, skipped: search.skipped, seeds, speeds }),
         { label: "Threads", value: String(request.threads) }
     ];
 
@@ -60,7 +62,7 @@ export default function LocalSearch({ state, onStop, onSearchFurther, onCopy }: 
                             <p className="live__details">Keep this tab open. Closing or reloading it stops the
                                 search.</p>
                             {status === "running" && <LiveStats rows={rows}/>}
-                            {status === "running" && speeds && <SearchSpeeds speeds={speeds}/>}
+                            {status === "running" && speeds && <SearchSpeeds mode={request.mode} speeds={speeds}/>}
                             {status === "running" && timings && <SearchTimings timings={timings} filters={request.config.filters}/>}
                         </div>
                 )}

@@ -3,6 +3,8 @@ import ./config.bend as Config
 import ./cave_config.bend as CaveConfig
 import ./rules.bend as Rules
 import ./evaluate.bend as Evaluate
+import ./bounds.bend as Bounds
+import ./mode.bend as Mode
 import ../level/summary.bend as LevelSummary
 import ../level/cave_summary.bend as CaveSummary
 import ../data/gen_tags.bend as GenTagsData
@@ -18,16 +20,25 @@ type Levels is Data:
 type Early is Data:
   Early{jobs: List<&2, List<&2, Evaluate.Job>>, needs: Rules.Needs, sids: List<&2, U32>}
 
+# How `world find --mode` decides seeds: whether its counts are reported, and the bounds that let a fast search drop an
+# attempt early (filters/bounds.bend; none when some filter has no bound).
+type Screen is Data:
+  Screen{counted: Bool, filters: Maybe<&2, List<&2, List<&2, Bounds.Bound>>>}
+
+def unscreened() -> Screen:
+  Screen{False{}, None{}}
+
 # A compiled search config of either shard as the world search sees it: the platform, the game build, the shard, the part A criteria
-# of `generation` that pick the candidates, the parts B-E of every filter, what those read from a world, and the early
-# check of a caves search whose every filter has early jobs (a world that fails one job of every filter is a miss).
+# of `generation` that pick the candidates, the parts B-E of every filter, what those read from a world, the early check
+# of a caves search whose every filter has early jobs (a world that fails one job of every filter is a miss), and the
+# search mode (with_mode).
 type Search is Data:
-  Search{windows: Bool, build: Builds.Build, caves: Bool, level: Levels, laters: List<&2, Rules.Later>, names: List<&2, String>, needs: Rules.Needs, early: Maybe<&2, Early>}
+  Search{windows: Bool, build: Builds.Build, caves: Bool, level: Levels, laters: List<&2, Rules.Later>, names: List<&2, String>, needs: Rules.Needs, early: Maybe<&2, Early>, screen: Screen}
 
 def of_forest(+config: Config.Config) -> Search:
   match config:
     case Config.Config{+windows, +build, +level, +laters, _, +names}:
-      Search{windows, build, False{}, ForestLevels{[level]}, laters, names, Rules.needs(build, laters), None{}}
+      Search{windows, build, False{}, ForestLevels{[level]}, laters, names, Rules.needs(build, laters), None{}, unscreened()}
 
 def early_jobs(+build: Builds.Build, laters: List<&2, Rules.Later>) -> List<&2, List<&2, Evaluate.Job>>:
   match laters:
@@ -65,47 +76,71 @@ def early_check(+build: Builds.Build, +laters: List<&2, Rules.Later>) -> Maybe<&
 def of_caves(+config: CaveConfig.Config) -> Search:
   match config:
     case CaveConfig.Config{+windows, +build, +level, +laters, +names}:
-      Search{windows, build, True{}, CaveLevels{[level]}, laters, names, Rules.needs(build, laters), early_check(build, laters)}
+      Search{windows, build, True{}, CaveLevels{[level]}, laters, names, Rules.needs(build, laters), early_check(build, laters), unscreened()}
 
 def windows(+search: Search) -> Bool:
   match search:
-    case Search{+windows, _, _, _, _, _, _, _}:
+    case Search{+windows, _, _, _, _, _, _, _, _}:
       windows
 
 def build(+search: Search) -> Builds.Build:
   match search:
-    case Search{_, +build, _, _, _, _, _, _}:
+    case Search{_, +build, _, _, _, _, _, _, _}:
       build
 
 def caves(+search: Search) -> Bool:
   match search:
-    case Search{_, _, +caves, _, _, _, _, _}:
+    case Search{_, _, +caves, _, _, _, _, _, _}:
       caves
 
 def laters(+search: Search) -> List<&2, Rules.Later>:
   match search:
-    case Search{_, _, _, _, +laters, _, _, _}:
+    case Search{_, _, _, _, +laters, _, _, _, _}:
       laters
 
 def names(+search: Search) -> List<&2, String>:
   match search:
-    case Search{_, _, _, _, _, +names, _, _}:
+    case Search{_, _, _, _, _, +names, _, _, _}:
       names
 
 def needs(+search: Search) -> Rules.Needs:
   match search:
-    case Search{_, _, _, _, _, _, +needs, _}:
+    case Search{_, _, _, _, _, _, +needs, _, _}:
       needs
 
 def early(+search: Search) -> Maybe<&2, Early>:
   match search:
-    case Search{_, _, _, _, _, _, _, +early}:
+    case Search{_, _, _, _, _, _, _, +early, _}:
       early
 
 def level(+search: Search) -> Levels:
   match search:
-    case Search{_, _, _, +level, _, _, _, _}:
+    case Search{_, _, _, +level, _, _, _, _, _}:
       level
+
+def screen(+search: Search) -> Screen:
+  match search:
+    case Search{_, _, _, _, _, _, _, _, +screen}:
+      screen
+
+def counted(+search: Search) -> Bool:
+  match search:
+    case Search{_, _, _, _, _, _, _, _, Screen{+counted, _}}:
+      counted
+
+def screen_of(+mode: Mode.Mode, +build: Builds.Build, +caves: Bool, +laters: List<&2, Rules.Later>) -> Screen:
+  match mode:
+    case Mode.Unset{}:
+      unscreened()
+    case Mode.Lossless{}:
+      Screen{True{}, None{}}
+    case Mode.Fast{}:
+      Screen{True{}, Bounds.of_laters(build, caves, laters)}
+
+def with_mode(+search: Search, +mode: Mode.Mode) -> Search:
+  match search:
+    case Search{+windows, +build, +caves, +level, +laters, +names, +needs, +early, _}:
+      Search{windows, build, caves, level, laters, names, needs, early, screen_of(mode, build, caves, laters)}
 
 # The level table of `seed` as JSON, as `world show` prints it.
 def summary_json(+build: Builds.Build, +caves: Bool, +seed: U32) -> String:

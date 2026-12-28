@@ -177,6 +177,9 @@ export interface SearchOutput {
     last_scanned: number | null;
     next_seed: number | null;
     stopped?: StopReason;
+    /** The scanned seeds that pass the set piece rules, and those of them a faster mode dropped. Only with `--mode`. */
+    candidates?: number;
+    skipped?: number;
     timings?: SearchTimings;
 }
 
@@ -351,13 +354,21 @@ const hit = shape<Omit<SearchHit, "name">, Pick<SearchHit, "name">>(
     { name: text }
 );
 
-const search = shape<Pick<SearchOutput, "hits" | "last_scanned" | "next_seed">, Pick<SearchOutput, "scanned" | "stopped">>(
+const search = shape<
+    Pick<SearchOutput, "hits" | "last_scanned" | "next_seed">,
+    Pick<SearchOutput, "scanned" | "stopped" | "candidates" | "skipped">
+>(
     {
         hits: (value) => (Array.isArray(value) ? listOf(hit)(value) : undefined),
         last_scanned: withDefault(nullable(uint32), null),
         next_seed: withDefault(nullable(uint32), null)
     },
-    { scanned: seedCount, stopped: oneOf<StopReason>(["limit", "time", "end"]) }
+    {
+        scanned: seedCount,
+        stopped: oneOf<StopReason>(["limit", "time", "end"]),
+        candidates: seedCount,
+        skipped: seedCount
+    }
 );
 
 /** Never throws; `null` when the result is neither a job object nor `{"error": ...}`. */

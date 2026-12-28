@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, expect } from "vitest";
 import { createTestHarness, type TestHarness, type WorkerHandle } from "wrangler";
+import type { SearchMode } from "@/lib/jobs/search-mode";
 import type { JobRow } from "@/lib/server/jobs/jobs";
 import type { DiscordProfile } from "@/lib/server/auth/users";
 
@@ -52,7 +53,7 @@ interface Grant {
 }
 
 const grantsByCode = new Map<string, Grant>();
-const runnerTokens = new Map<string, string[]>();
+const runnerEnvs = new Map<string, Record<string, string>[]>();
 const unhandledRequests: string[] = [];
 let nextInstanceId = 1000;
 let refusedRentals = 0;
@@ -83,7 +84,7 @@ export const network = setupServer(
     http.put(`${VAST_API}/v0/asks/:askId/`, async ({ request }) => {
         const { env } = (await request.json()) as { env: Record<string, string> };
         const jobId = new URL(env.CALLBACK_URL).pathname.split("/").at(-1) ?? "";
-        runnerTokens.set(jobId, [...(runnerTokens.get(jobId) ?? []), env.RUNNER_TOKEN]);
+        runnerEnvs.set(jobId, [...(runnerEnvs.get(jobId) ?? []), env]);
         if (refusedRentals > 0) {
             refusedRentals--;
             return HttpResponse.json({ success: false, error: "no_such_ask" }, { status: 400 });
@@ -279,8 +280,13 @@ export function loadJob(id: string): Promise<JobRow | null> {
     return db().prepare("SELECT * FROM jobs WHERE id = ?").bind(id).first<JobRow>();
 }
 
+/** The environment of every instance rented for the job. */
+export function issuedEnvs(jobId: string): Record<string, string>[] {
+    return runnerEnvs.get(jobId) ?? [];
+}
+
 export function issuedTokens(jobId: string): string[] {
-    return runnerTokens.get(jobId) ?? [];
+    return issuedEnvs(jobId).map(({ RUNNER_TOKEN }) => RUNNER_TOKEN);
 }
 
 export function refuseRentals(count: number): void {
@@ -292,9 +298,13 @@ export interface StartedSearch {
     token: string;
 }
 
-/** `POST /api/jobs` as `session`, then waits until the job is `starting` on its rented (mocked) instance. */
-export async function startSearch(session: string): Promise<StartedSearch> {
-    const response = await api("/api/jobs", { method: "POST", session, body: SEARCH_REQUEST });
+/**
+ * `POST /api/jobs` as `session` with `options` over `SEARCH_REQUEST`, then waits until the job is `starting` on its
+ * rented (mocked) instance.
+ */
+export async function startSearch(session: string, options: { mode?: SearchMode } = {}): Promise<StartedSearch> {
+    const body = { ...SEARCH_REQUEST, ...options };
+    const response = await api("/api/jobs", { method: "POST", session, body });
     expect(response.status).toBe(201);
     const { job } = (await response.json()) as { job: { id: string } };
     await until(async () => (await loadJob(job.id))?.instance_id);

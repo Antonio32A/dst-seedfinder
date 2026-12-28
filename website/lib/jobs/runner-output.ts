@@ -2,6 +2,7 @@ import type { Platform } from "@/lib/config/seedfinder-config";
 import { isRecord } from "@/lib/records";
 import type { JobProgress } from "./job-events";
 import { type SearchHit, SEED_SPACE, type StopReason } from "./job-result";
+import { parseSeedsLine, type SeedCounts } from "./search-seeds";
 import { parseSpeedLine, type SearchSpeeds } from "./search-speed";
 import { parseTimingsLine, type SearchTimings } from "./search-timings";
 
@@ -14,6 +15,8 @@ export interface DoneSummary {
     last_scanned: number | null;
     next_seed: number | null;
     stopped: StopReason;
+    candidates?: number;
+    skipped?: number;
 }
 
 /** `prefiltered`: the seeds whose level table was checked. */
@@ -22,6 +25,7 @@ export type ProgressLine = Pick<JobProgress, "scanned" | "hits" | "worlds"> & { 
 export type OutputLine =
     | { kind: "progress"; progress: ProgressLine }
     | { kind: "speed"; speeds: SearchSpeeds }
+    | { kind: "seeds"; seeds: SeedCounts }
     | { kind: "timings"; timings: SearchTimings }
     | { kind: "hit"; hit: SearchHit }
     | { kind: "done"; summary: DoneSummary }
@@ -45,6 +49,7 @@ export type ExitKind = "done" | "config-error" | "crash";
 const PROGRESS_LINE = /^scanned (\d+)\/\d+ matches (\d+) \(\d+ seeds\/s\)$/;
 const WORLDGEN_PROGRESS_LINE = /^search: scanned (\d+), (?:levels (\d+), )?worlds (\d+), generating (\d+)\b.*\bhits (\d+)\b/;
 const SPEED_LINE = /^speed /;
+const SEEDS_LINE = /^seeds /;
 const TIMINGS_LINE = /^timings /;
 const HIT_LINE = /^(\d+) (\{.*\})$/;
 const DONE_LINE = /^done (\{.*\})$/;
@@ -87,6 +92,13 @@ const LINE_PARSERS: [RegExp, LineParser][] = [
         ({ input }) => {
             const speeds = parseSpeedLine(input ?? "");
             return speeds && { kind: "speed", speeds };
+        }
+    ],
+    [
+        SEEDS_LINE,
+        ({ input }) => {
+            const seeds = parseSeedsLine(input ?? "");
+            return seeds && { kind: "seeds", seeds };
         }
     ],
     [
@@ -174,7 +186,7 @@ export function scanPosition(start: number, scanned: number): Omit<DoneSummary, 
 
 /**
  * Without a done summary (cancelled, dead or out of time), the latest progress becomes `stopped: "time"` so a follow-up
- * search can continue from it. The latest progress's timings are kept.
+ * search can continue from it, with its seed counts. The latest progress's timings are kept.
  */
 export function jobObject(
     platform: Platform,
@@ -182,10 +194,11 @@ export function jobObject(
     summary: DoneSummary | null,
     fallback: { startSeed: number; progress: JobProgress | null }
 ): JobObject {
+    const { scanned = 0, seeds, timings } = fallback.progress ?? {};
     const position = summary ?? {
-        ...scanPosition(fallback.startSeed, fallback.progress?.scanned ?? 0),
-        stopped: "time" as const
+        ...scanPosition(fallback.startSeed, scanned),
+        stopped: "time" as const,
+        ...(seeds ? { candidates: seeds.candidates, skipped: seeds.skipped } : {})
     };
-    const timings = fallback.progress?.timings;
     return { version: 1, platform, hits, ...position, ...(timings ? { timings } : {}) };
 }

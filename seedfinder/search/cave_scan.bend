@@ -2,6 +2,7 @@ import Base
 import ../filters/cave_config.bend as CaveConfig
 import ../filters/shard_search.bend as ShardSearch
 import ../cli/args.bend as Args
+import ../filters/mode.bend as Mode
 import ../level/cave_summary.bend as CaveSummary
 import ./common.bend as SearchCommon
 import ./report.bend as SearchReport
@@ -58,7 +59,7 @@ def hits_of(+build: Builds.Build, +name: String, hits: List<&2, U32>) -> List<&2
 
 def report(+build: Builds.Build, +q: Args.Query, +scan: SearchScan.Scan, +name: String) -> IO(Unit):
   match q:
-    case Args.Query{+start, +total, _, _, json, _, +platform, _, _, _, _}:
+    case Args.Query{+start, +total, _, _, json, _, +platform, _, _, _, _, _}:
       match scan:
         case SearchScan.Scan{_, +left, _, +found, +hits, +code, _}:
           SearchReport.print_hits_report(json, U32.is_ne(platform, 2), hits_of(build, name, hits), start, SearchReport.scanned_of(code, hits, start, total, left), found, code)
@@ -90,7 +91,7 @@ def world_rounds(
           match code:
             case 0:
               match q:
-                case Args.Query{_, +total, +limit, +time_ms, _, _, _, _, _, +timings, _}:
+                case Args.Query{_, +total, +limit, +time_ms, _, _, _, _, _, +timings, _, _}:
                   do IO<Unit>:
                     +now : Nat <- IO.now()
                     +after : SearchScan.Scan = SearchScan.advance(scan, count, got, limit, time_ms, Nat.sub(now, started), Nat.sub(now, ticked))
@@ -105,17 +106,17 @@ def world_rounds(
 
 def level_rounds(+build: Builds.Build, +q: Args.Query, +config: CaveConfig.Config) -> IO(Unit):
   match q config:
-    case Args.Query{+start, +total, +limit, +time_ms, +json, _, _, _, _, +timings, _} CaveConfig.Config{+windows, _, +level, +laters, +names}:
+    case Args.Query{+start, +total, +limit, +time_ms, +json, _, _, _, _, +timings, _, _} CaveConfig.Config{+windows, _, +level, +laters, +names}:
       do IO<Unit>:
         +started : Nat <- IO.now()
         world_rounds(build, SearchScan.round_fuel(), SearchScan.Round{0, Nil{}, Timings.started(laters)}, SearchScan.Scan{start, total, SearchScan.min_round(), 0, Nil{}, 0, 0n},
-          Args.Query{start, total, limit, time_ms, json, None{}, Bool.pick(U32, windows, 1, 2), None{}, True{}, timings, None{}}, [level], started, started, Speed.started(), SearchReport.name_at(names, 0))
+          Args.Query{start, total, limit, time_ms, json, None{}, Bool.pick(U32, windows, 1, 2), None{}, True{}, timings, None{}, Mode.Unset{}}, [level], started, started, Speed.started(), SearchReport.name_at(names, 0))
 
 # world find on the caves shard: the level table scan, or (with parts B-E) the search over caves worlds generated in
 # memory, or with --worlds DIR over pre-generated caves world dumps.
 def run_query(+q: Args.Query, +config: CaveConfig.Config) -> IO(Unit):
   match q config:
-    case Args.Query{_, _, _, _, _, _, _, None{}, _, _, _} CaveConfig.Config{_, +build, _, +laters, _}:
+    case Args.Query{_, _, _, _, _, _, _, None{}, _, _, _, _} CaveConfig.Config{_, +build, _, +laters, _}:
       Bool.pick(IO(Unit), SearchScan.any_rules(laters), SearchGenerated.run(build, q, ShardSearch.of_caves(config)), level_rounds(build, q, config))
-    case Args.Query{_, _, _, _, _, _, _, Some{+dir}, _, _, _} CaveConfig.Config{_, +build, _, +laters, _}:
+    case Args.Query{_, _, _, _, _, _, _, Some{+dir}, _, _, _, _} CaveConfig.Config{_, +build, _, +laters, _}:
       Bool.pick(IO(Unit), SearchScan.any_rules(laters), SearchWorlds.run(build, q, ShardSearch.of_caves(config), dir), level_rounds(build, q, config))

@@ -1,4 +1,5 @@
 import type { SwapCategory } from "@/lib/catalog/level-types";
+import type { SearchMode } from "@/lib/jobs/search-mode";
 import type { GameBuild } from "./game-builds";
 
 export const CONFIG_VERSION = 3;
@@ -182,11 +183,12 @@ export interface SeedfinderConfig {
     filters?: Filter[];
 }
 
-/** `timings` runs the search with `--verbose-timings`. */
+/** `mode` is lossless when it's left out, `timings` runs the search with `--verbose-timings`. */
 export interface JobRequest {
     config: SeedfinderConfig;
     wanted: number;
     maxCost: number;
     startSeed?: number;
+    mode?: SearchMode;
     timings?: boolean;
 }

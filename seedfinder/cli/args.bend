@@ -1,6 +1,7 @@
 import Base
 import ../filters/config.bend as Config
 import ../filters/cave_config.bend as CaveConfig
+import ../filters/mode.bend as Mode
 import ../data/builds.bend as Builds
 
 def share(xs: List<String>) -> List<&2, String>:
@@ -24,7 +25,7 @@ def word(+args: List<&2, String>, i: Nat) -> String:
   Maybe.default(&2, String, List.get(&2, String, args, i), "")
 
 def value_flags() -> List<&2, String>:
-  ["--config", "--start-seed", "--limit", "--time-limit", "--worlds", "--platform", "--shard", "--build", "--kk", "--dump", "--draws", "-o"]
+  ["--config", "--start-seed", "--limit", "--time-limit", "--worlds", "--platform", "--shard", "--build", "--mode", "--kk", "--dump", "--draws", "-o"]
 
 def flag_value(args: List<&2, String>, +flag: String) -> Maybe<&2, String>:
   match args:
@@ -197,11 +198,26 @@ def kk_flag(m: Maybe<&2, String>) -> Result<&1, &1, U32 & String, Bool>:
       Bool.pick(Result<&1, &1, U32 & String, Bool>, String.eq(text, "native"), Done{True{}},
         Bool.pick(Result<&1, &1, U32 & String, Bool>, String.eq(text, "bend"), Done{False{}}, Fail{(2, "--kk must be native or bend, got \"" ++ text ++ "\"")}))
 
+def mode_named(found: Maybe<&2, Mode.Mode>, +text: String) -> Result<&1, &1, U32 & String, Mode.Mode>:
+  match found:
+    case None{}:
+      Fail{(2, "--mode must be lossless or fast, got \"" ++ text ++ "\"")}
+    case Some{+mode}:
+      Done{mode}
+
+# The --mode flag (filters/mode.bend).
+def mode_flag(m: Maybe<&2, String>) -> Result<&1, &1, U32 & String, Mode.Mode>:
+  match m:
+    case None{}:
+      Done{Mode.Unset{}}
+    case Some{+text}:
+      mode_named(Mode.named(text), text)
+
 # A world find query; `platform` overrides the config's platform (platform_flag), `worlds` is the --worlds folder of
 # pre-generated world dumps (<seed>.dstw), `native` the KK engine (kk_flag), `timings` --verbose-timings, `build` the
-# --build flag (build_flag; it overrides the config's build).
+# --build flag (build_flag; it overrides the config's build), `mode` the --mode flag (mode_flag).
 type Query is Data:
-  Query{start: U32, total: Nat, limit: U32, time_ms: Nat, json: Bool, config: Maybe<&2, String>, platform: U32, worlds: Maybe<&2, String>, native: Bool, timings: Bool, build: Maybe<&2, Builds.Build>}
+  Query{start: U32, total: Nat, limit: U32, time_ms: Nat, json: Bool, config: Maybe<&2, String>, platform: U32, worlds: Maybe<&2, String>, native: Bool, timings: Bool, build: Maybe<&2, Builds.Build>, mode: Mode.Mode}
 
 def at_most_two(+given: List<&2, String>) -> Result<&1, &1, U32 & String, Unit>:
   Bool.pick(Result<&1, &1, U32 & String, Unit>, Nat.is_le(List.length(&2, String, given), 2n), Done{Unit{}},
@@ -219,26 +235,27 @@ def query_of(+args: List<&2, String>) -> Result<&1, &1, U32 & String, Query>:
     +platform : U32 <- platform_flag(flag_value(args, "--platform"))
     +native : Bool <- kk_flag(flag_value(args, "--kk"))
     +build : Maybe<&2, Builds.Build> <- build_flag(flag_value(args, "--build"))
-    return Query{start, total, limit, time_ms, Config.is_member(args, "--json"), flag_value(args, "--config"), platform, flag_value(args, "--worlds"), native, Config.is_member(args, "--verbose-timings"), build}
+    +mode : Mode.Mode <- mode_flag(flag_value(args, "--mode"))
+    return Query{start, total, limit, time_ms, Config.is_member(args, "--json"), flag_value(args, "--config"), platform, flag_value(args, "--worlds"), native, Config.is_member(args, "--verbose-timings"), build, mode}
 
 def query_config(+q: Query) -> Maybe<&2, String>:
   match q:
-    case Query{_, _, _, _, _, config, _, _, _, _, _}:
+    case Query{_, _, _, _, _, config, _, _, _, _, _, _}:
       config
 
 def query_build(+q: Query) -> Maybe<&2, Builds.Build>:
   match q:
-    case Query{_, _, _, _, _, _, _, _, _, _, +build}:
+    case Query{_, _, _, _, _, _, _, _, _, _, +build, _}:
       build
 
 def query_json(+q: Query) -> Bool:
   match q:
-    case Query{_, _, _, _, +json, _, _, _, _, _, _}:
+    case Query{_, _, _, _, +json, _, _, _, _, _, _, _}:
       json
 
 def query_timings(+q: Query) -> Bool:
   match q:
-    case Query{_, _, _, _, _, _, _, _, _, +timings, _}:
+    case Query{_, _, _, _, _, _, _, _, _, +timings, _, _}:
       timings
 
 # A world dump query: seeds from..from + total - 1, the platform, the KK engine (kk_flag) and the output path, a

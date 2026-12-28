@@ -78,6 +78,25 @@ describe("POST /api/jobs", () => {
         expect((await ledger(user.profile.id)).jobs).toBe(1);
     });
 
+    it("refuses a mode the finder doesn't have", async () => {
+        const response = await api("/api/jobs", {
+            method: "POST",
+            session: user.session,
+            body: { ...SEARCH_REQUEST, mode: "sloppy" }
+        });
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: '"mode" must be "lossless" or "fast"' });
+    });
+
+    it.each([[undefined, "lossless"], ["lossless", "lossless"], ["fast", "fast"]])("stores the mode %s as %s", async (mode, stored) => {
+        const { session } = await signIn();
+        const response = await api("/api/jobs", { method: "POST", session, body: { ...SEARCH_REQUEST, mode } });
+        expect(response.status).toBe(201);
+        const { job } = (await response.json()) as { job: { id: string; mode: string } };
+        expect(job.mode).toBe(stored);
+        expect((await db().prepare("SELECT mode FROM jobs WHERE id = ?").bind(job.id).first<{ mode: string }>())?.mode).toBe(stored);
+    });
+
     it("accepts an old browser's v2 config as the build it was written for", async () => {
         const config = { version: 2, platform: "linux", filters: [{ counts: [{ prefab: "pigking", min: 1 }] }] };
         const response = await api("/api/jobs", { method: "POST", session: user.session, body: { ...SEARCH_REQUEST, config } });

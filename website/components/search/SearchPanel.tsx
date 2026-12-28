@@ -14,7 +14,9 @@ import { type Issue, WANTED_OPTIONS } from "@/lib/criteria/search-state";
 import { creditsToUnits, formatCredits, notEnoughCredits } from "@/lib/jobs/credits";
 import { MAX_ACTIVE_SEARCHES } from "@/lib/jobs/job-events";
 import { SEED_SPACE } from "@/lib/jobs/job-result";
+import { DEFAULT_SEARCH_MODE, type SearchMode } from "@/lib/jobs/search-mode";
 import MaxCostField from "./MaxCostField";
+import ModeField from "./ModeField";
 import PlatformField from "./PlatformField";
 
 export interface BrowserSearchOptions {
@@ -34,6 +36,8 @@ interface SearchPanelProps {
     cloud: boolean;
     target: SearchTarget;
     onTargetChange: (target: SearchTarget) => void;
+    mode: SearchMode;
+    onModeChange: (mode: SearchMode) => void;
     wanted: number;
     onWantedChange: (wanted: number) => void;
     maxCost: number;
@@ -169,6 +173,8 @@ export default function SearchPanel({
                                         cloud,
                                         target,
                                         onTargetChange,
+                                        mode,
+                                        onModeChange,
                                         wanted,
                                         onWantedChange,
                                         maxCost,
@@ -191,7 +197,14 @@ export default function SearchPanel({
             : blockingProblem(issues, inBrowser ? undefined : user?.credits, maxCost, startSeed);
 
     const checkedRequest = () => {
-        const checked = validateJobRequest({ config, wanted, maxCost, startSeed, ...(timings ? { timings } : {}) });
+        const checked = validateJobRequest({
+            config,
+            wanted,
+            maxCost,
+            startSeed,
+            ...(mode === DEFAULT_SEARCH_MODE ? {} : { mode }),
+            ...(timings ? { timings } : {})
+        });
         if (!checked.ok) setError(`This search can't be sent: ${checked.error}`);
         return checked.ok ? checked.value : null;
     };
@@ -221,6 +234,7 @@ export default function SearchPanel({
             wanted: request.wanted,
             startSeed: request.startSeed ?? DEFAULT_START_SEED,
             threads: browser.threads,
+            mode,
             timings: request.timings ?? false
         });
     };
@@ -261,6 +275,7 @@ export default function SearchPanel({
                         {browser.supported === false && ` ${UNSUPPORTED_BROWSER}`}
                     </p>
                 </div>
+                <ModeField mode={mode} onChange={onModeChange}/>
                 <div className="search__row">
                     <SegmentedControl
                             legend="Seeds to find"

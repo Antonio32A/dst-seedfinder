@@ -3,6 +3,7 @@ import { DEFAULT_PLATFORM, DEFAULT_START_SEED, type JobRequest } from "@/lib/con
 import { validateJobRequest } from "@/lib/config/validate-config";
 import { creditsToUnits, notEnoughCredits, unitsToCredits } from "@/lib/jobs/credits";
 import { MAX_ACTIVE_SEARCHES } from "@/lib/jobs/job-events";
+import { DEFAULT_SEARCH_MODE } from "@/lib/jobs/search-mode";
 import { getCurrentUser } from "@/lib/server/auth/session";
 import { clientIp, isCrossOrigin, json, jsonError, readBody } from "@/lib/server/http";
 import { dispatcherStub, jobRoomStub, MAX_WAITING } from "@/lib/server/jobs/dispatcher";
@@ -30,13 +31,13 @@ async function atActiveLimit(userId: string): Promise<boolean> {
     return (row?.active ?? 0) >= MAX_ACTIVE_SEARCHES;
 }
 
-async function readJobRequest(request: Request): Promise<JobRequest | Response> {
+async function readJobRequest(request: Request): Promise<Required<Pick<JobRequest, "mode">> & JobRequest | Response> {
     const mediaType = request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
     if (mediaType !== "application/json") return jsonError(415, "Send the search as JSON.");
     const body = await readBody(request, MAX_BODY_BYTES).catch(() => new Uint8Array());
     if (body === null) return jsonError(413, "The search is too large.");
     const validation = validateJobRequest(await new Response(body).json().catch(() => undefined));
-    return validation.ok ? validation.value : jsonError(400, validation.error);
+    return validation.ok ? { mode: DEFAULT_SEARCH_MODE, ...validation.value } : jsonError(400, validation.error);
 }
 
 export async function POST(request: Request) {
@@ -59,10 +60,10 @@ export async function POST(request: Request) {
     const now = Date.now();
     const reservation = await env.DB.batch([
         env.DB.prepare(
-            `INSERT INTO jobs (id, user_id, status, config, wanted, max_cost, created_at, updated_at)
-       SELECT ?7, id, 'queued', ?2, ?3, ?4, ?5, ?5 FROM users
+            `INSERT INTO jobs (id, user_id, status, config, wanted, max_cost, created_at, updated_at, mode)
+       SELECT ?7, id, 'queued', ?2, ?3, ?4, ?5, ?5, ?8 FROM users
        WHERE id = ?1 AND credit_units >= ?4 AND (${ACTIVE_COUNT_SQL}) < ?6`
-        ).bind(user.id, JSON.stringify(job.config), job.wanted, reserved, now, MAX_ACTIVE_SEARCHES, id),
+        ).bind(user.id, JSON.stringify(job.config), job.wanted, reserved, now, MAX_ACTIVE_SEARCHES, id, job.mode),
         env.DB.prepare("UPDATE users SET credit_units = credit_units - ? WHERE id = ? AND EXISTS (SELECT 1 FROM jobs WHERE id = ?)")
             .bind(reserved, user.id, id)
     ]);
@@ -82,6 +83,7 @@ export async function POST(request: Request) {
             config: JSON.stringify(job.config),
             platform: job.config.platform ?? DEFAULT_PLATFORM,
             timings: job.timings ?? false,
+            mode: job.mode,
             origin: env.PUBLIC_ORIGIN || new URL(request.url).origin
         })
         .then(

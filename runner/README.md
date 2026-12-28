@@ -25,6 +25,8 @@ Build config:
 - `RUNNER_TOKEN`: the job's bearer token
 - `JOB_LIMIT`, `JOB_TIME_LIMIT`, `JOB_START_SEED`: passed to `seedfinder world find` as `--limit`, `--time-limit` and
   `--start-seed`
+- `JOB_MODE` (optional): passed as `--mode` when it's set, and told to the backend in the `X-Mode` header when the runner
+  fetches the config. The backend refuses a runner whose mode (`lossless` without the header) isn't the search's.
 - `JOB_VERBOSE_TIMINGS` (optional): `1` adds `--verbose-timings`
 
 The package is private, so the website also needs:

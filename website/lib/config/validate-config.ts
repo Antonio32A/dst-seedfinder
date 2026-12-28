@@ -4,6 +4,7 @@ import { SWAPS } from "@/lib/catalog/level";
 import { shardCatalog } from "@/lib/catalog/shard-catalog";
 import { LAND_TILES, NON_LAND_TILE_NAMES, PREFAB_GROUP_IDS } from "@/lib/catalog/world";
 import { hasAtMostTwoDecimals, MAX_MAX_COST, MIN_MAX_COST, roundCredits } from "@/lib/jobs/credits";
+import { SEARCH_MODES, type SearchMode } from "@/lib/jobs/search-mode";
 import { isRecord } from "@/lib/records";
 import { BUILD_NUMBERS_TEXT, gameBuildOf, hasShard } from "./builds";
 import { GAME_BUILDS, type GameBuild } from "./game-builds";
@@ -409,7 +410,7 @@ export function validateConfig(config: unknown): Validation<SeedfinderConfig> {
 export function validateJobRequest(body: unknown): Validation<JobRequest> {
     return validated(() => {
         const fields = recordAt(body, "the request");
-        const unknownKey = Object.keys(fields).find((key) => !["config", "wanted", "maxCost", "startSeed", "timings"].includes(key));
+        const unknownKey = Object.keys(fields).find((key) => !["config", "wanted", "maxCost", "startSeed", "mode", "timings"].includes(key));
         if (unknownKey !== undefined) fail(`unknown key ${quoted(unknownKey)} in the request`);
         if (fields.timings !== undefined && typeof fields.timings !== "boolean") fail("\"timings\" must be true or false");
         return {
@@ -417,6 +418,7 @@ export function validateJobRequest(body: unknown): Validation<JobRequest> {
             wanted: integerIn(fields.wanted, "\"wanted\"", MIN_WANTED, MAX_WANTED),
             maxCost: creditsIn(fields.maxCost, "\"maxCost\"", MIN_MAX_COST, MAX_MAX_COST),
             ...(fields.startSeed === undefined ? {} : { startSeed: integerIn(fields.startSeed, "\"startSeed\"", 0, MAX_UINT32) }),
+            ...(fields.mode === undefined ? {} : { mode: choiceOf(SEARCH_MODES)(fields.mode, "\"mode\"") as SearchMode }),
             ...(fields.timings ? { timings: true } : {})
         };
     });

@@ -7,6 +7,7 @@ import type { Account } from "@/lib/client/use-account";
 import { liveJobOf, useJobStream } from "@/lib/client/use-job-stream";
 import { creditsToUnits, formatCredits, STARTING_FEE } from "@/lib/jobs/credits";
 import { isActiveStatus, type JobStatus, type JobView, MAX_ACTIVE_SEARCHES } from "@/lib/jobs/job-events";
+import { DEFAULT_SEARCH_MODE, SEARCH_MODE_LABELS } from "@/lib/jobs/search-mode";
 import { parseJobResult } from "@/lib/jobs/job-result";
 import JobResults, { type JobResultsProps } from "./JobResults";
 import LiveSearch from "./LiveSearch";
@@ -47,6 +48,18 @@ interface JobItemProps extends Omit<JobResultsProps, "job"> {
     failure?: string;
 }
 
+function JobMeta({ job, status, found }: { job: JobView; status: JobStatus; found: number | null }) {
+    return (
+            <summary className="job__meta">
+                <span className={`job__status job__status--${status}`}>{STATUS_LABELS[status] ?? status}</span>
+                {found !== null && <span>{found === 1 ? "1 seed" : `${found} seeds`} found</span>}
+                {job.mode !== DEFAULT_SEARCH_MODE && <span>{SEARCH_MODE_LABELS[job.mode]} mode</span>}
+                {job.cost !== null && <span>cost {formatCredits(job.cost)} credits</span>}
+                <time dateTime={job.createdAt}>{DATE_FORMAT.format(new Date(job.createdAt))}</time>
+            </summary>
+    );
+}
+
 function JobItem({ job, onEnded, onLost, stopping, onStop, failure, ...results }: JobItemProps) {
     const active = isActiveStatus(job.status);
     const live = useJobStream(active ? job.id : null, { onEnd: onEnded, onLost });
@@ -60,12 +73,7 @@ function JobItem({ job, onEnded, onLost, stopping, onStop, failure, ...results }
     return (
             <li className="job" id={`job-${job.id}`}>
                 <details className="job__details" open={openAtFirst}>
-                    <summary className="job__meta">
-                        <span className={`job__status job__status--${status}`}>{STATUS_LABELS[status] ?? status}</span>
-                        {found !== null && <span>{found === 1 ? "1 seed" : `${found} seeds`} found</span>}
-                        {job.cost !== null && <span>cost {formatCredits(job.cost)} credits</span>}
-                        <time dateTime={job.createdAt}>{DATE_FORMAT.format(new Date(job.createdAt))}</time>
-                    </summary>
+                    <JobMeta job={job} status={status} found={found}/>
                     {job.error && <p className="notice notice--error">{job.error}</p>}
                     {current ? (
                             <LiveSearch job={job} live={current} stopping={stopping}
@@ -116,7 +124,8 @@ export default function JobsList({ account, onCopy, onNotify }: JobsListProps) {
     const searchFurther = ({ job, startSeed }: Continuation) => {
         setPending(null);
         void runFor(job.id, async () => {
-            await createJob({ config: job.config, wanted: job.wanted, maxCost: job.maxCost, startSeed });
+            const { config, wanted, mode, maxCost } = job;
+            await createJob({ config, wanted, mode, maxCost, startSeed });
         });
     };
 

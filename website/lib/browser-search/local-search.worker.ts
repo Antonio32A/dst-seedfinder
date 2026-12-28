@@ -3,8 +3,8 @@ import { runSeedfinder } from "./seedfinder-instance";
 
 const post = (message: WorkerMessage) => postMessage(message);
 
-onmessage = async ({ data: { module, from, to, limit, config, timings } }: MessageEvent<LocalRun>) => {
-    const find = ["world", "find", String(from), String(to), "--limit", String(limit), "--config", "/config.json"];
+onmessage = async ({ data: { module, from, to, limit, config, mode, timings } }: MessageEvent<LocalRun>) => {
+    const find = ["world", "find", String(from), String(to), "--limit", String(limit), "--config", "/config.json", "--mode", mode];
     const { code, error } = await runSeedfinder({
         module,
         args: [...find, ...(timings ? ["--verbose-timings"] : [])],

@@ -1,5 +1,6 @@
 import { type SearchHit, type SearchOutput, SEED_SPACE, type StopReason } from "@/lib/jobs/job-result";
 import { scanPosition } from "@/lib/jobs/runner-output";
+import type { SeedCounts } from "@/lib/jobs/search-seeds";
 import type { SpeedCounts } from "@/lib/jobs/search-speed";
 import { type SearchTimings, sumTimings } from "@/lib/jobs/search-timings";
 
@@ -17,6 +18,7 @@ export interface Chunk {
     scanned: number;
     prefiltered: number;
     generated: number;
+    seeds: SeedCounts | null;
     timings: SearchTimings | null;
     hits: SearchHit[];
     finished: boolean;
@@ -51,6 +53,7 @@ export class LocalScan {
             scanned: 0,
             prefiltered: 0,
             generated: 0,
+            seeds: null,
             timings: null,
             hits: [],
             finished: false
@@ -79,6 +82,28 @@ export class LocalScan {
         }), { prefiltered: 0, generated: 0, decided: 0 });
     }
 
+    /**
+     * The seed counts of the first `scanned` seeds, `null` before the first ones are in. The chunk that the last wanted
+     * hit cuts short counts for the share of it before the hit.
+     */
+    seedCounts(scanned = SEED_SPACE): SeedCounts | null {
+        const counted = this.chunks.flatMap(({ position, seeds }) => {
+            if (seeds === null || position >= scanned) return [];
+            const share = Math.min(1, (scanned - position) / Math.max(1, seeds.scanned));
+            return [{
+                scanned: Math.round(seeds.scanned * share),
+                candidates: Math.round(seeds.candidates * share),
+                skipped: Math.round(seeds.skipped * share)
+            }];
+        });
+        if (counted.length === 0) return null;
+        return counted.reduce((total, next) => ({
+            scanned: total.scanned + next.scanned,
+            candidates: total.candidates + next.candidates,
+            skipped: total.skipped + next.skipped
+        }));
+    }
+
     timings(): SearchTimings | null {
         return sumTimings(this.chunks.flatMap((chunk) => (chunk.timings ? [chunk.timings] : [])));
     }
@@ -96,10 +121,18 @@ export class LocalScan {
             const hits = decided.hits.slice(0, this.wanted);
             const last = hits[hits.length - 1].seed;
             const position = (last - this.startSeed + SEED_SPACE) % SEED_SPACE;
-            return { hits, ...scanPosition(this.startSeed, position + 1), stopped: reason };
+            return { hits, ...this.position(position + 1), stopped: reason };
         }
         const hits = this.chunks.flatMap((chunk) => chunk.hits);
-        return { hits, ...scanPosition(this.startSeed, decided.scanned), ...(reason ? { stopped: reason } : {}) };
+        return { hits, ...this.position(decided.scanned), ...(reason ? { stopped: reason } : {}) };
+    }
+
+    private position(scanned: number): Omit<SearchOutput, "hits" | "stopped"> {
+        const seeds = this.seedCounts(scanned);
+        return {
+            ...scanPosition(this.startSeed, scanned),
+            ...(seeds ? { candidates: seeds.candidates, skipped: seeds.skipped } : {})
+        };
     }
 
     private decided(): { hits: SearchHit[]; scanned: number } {

@@ -1,6 +1,7 @@
 import type { SeedfinderConfig } from "@/lib/config/seedfinder-config";
 import { upgradeConfig } from "@/lib/config/upgrade-config";
 import { unitsToCredits } from "@/lib/jobs/credits";
+import type { SearchMode } from "@/lib/jobs/search-mode";
 import {
     ACTIVE_JOB_STATUSES,
     type ActiveJobStatus,
@@ -22,6 +23,7 @@ export interface JobRow {
     status: JobStatus;
     config: string;
     wanted: number;
+    mode: SearchMode;
     max_cost: number;
     cost: number | null;
     created_at: number;
@@ -54,6 +56,7 @@ export function toJobView(row: JobRow): JobView {
         status: row.status,
         config: upgradeConfig(JSON.parse(row.config)) as SeedfinderConfig,
         wanted: row.wanted,
+        mode: row.mode,
         maxCost: unitsToCredits(row.max_cost),
         cost: row.cost === null ? null : unitsToCredits(row.cost),
         createdAt: new Date(row.created_at).toISOString(),

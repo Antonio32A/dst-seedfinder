@@ -1,6 +1,7 @@
 import Base
 import ../filters/config.bend as Config
 import ../cli/args.bend as Args
+import ../filters/mode.bend as Mode
 import ./common.bend as SearchCommon
 import ./report.bend as SearchReport
 import ./worlds.bend as SearchWorlds
@@ -65,7 +66,7 @@ def round_len(+stop: U32, +size: Nat, +left: Nat) -> Nat:
 
 def report(+build: Builds.Build, +q: Args.Query, +scan: Scan, +name: String) -> IO(Unit):
   match q:
-    case Args.Query{+start, +total, _, _, json, _, +platform, _, _, _, _}:
+    case Args.Query{+start, +total, _, _, json, _, +platform, _, _, _, _, _}:
       match scan:
         case Scan{_, +left, _, +found, +hits, +code, _}:
           SearchReport.print_report(build, json, U32.is_ne(platform, 2), name, hits, start, SearchReport.scanned_of(code, hits, start, total, left), found, code)
@@ -157,7 +158,7 @@ def world_rounds(
           match code:
             case 0:
               match q:
-                case Args.Query{_, +total, +limit, +time_ms, _, _, _, _, _, +timings, _}:
+                case Args.Query{_, +total, +limit, +time_ms, _, _, _, _, _, +timings, _, _}:
                   do IO<Unit>:
                     +now : Nat <- IO.now()
                     +after : Scan = advance(scan, count, got, limit, time_ms, Nat.sub(now, started), Nat.sub(now, ticked))
@@ -172,11 +173,11 @@ def world_rounds(
 
 def level_rounds(+build: Builds.Build, +q: Args.Query, +config: Config.Config) -> IO(Unit):
   match q config:
-    case Args.Query{+start, +total, +limit, +time_ms, +json, _, _, _, _, +timings, _} Config.Config{+windows, _, +level, +laters, _, +names}:
+    case Args.Query{+start, +total, +limit, +time_ms, +json, _, _, _, _, +timings, _, _} Config.Config{+windows, _, +level, +laters, _, +names}:
       do IO<Unit>:
         +started : Nat <- IO.now()
         world_rounds(build, round_fuel(), Round{0, Nil{}, Timings.started(laters)}, Scan{start, total, min_round(), 0, Nil{}, 0, 0n},
-          Args.Query{start, total, limit, time_ms, json, None{}, Bool.pick(U32, windows, 1, 2), None{}, True{}, timings, None{}}, [level], started, started, Speed.started(), SearchReport.name_at(names, 0))
+          Args.Query{start, total, limit, time_ms, json, None{}, Bool.pick(U32, windows, 1, 2), None{}, True{}, timings, None{}, Mode.Unset{}}, [level], started, started, Speed.started(), SearchReport.name_at(names, 0))
 
 def any_rules(laters: List<&2, Rules.Later>) -> Bool:
   match laters:
@@ -201,7 +202,7 @@ def with_platform(+config: Config.Config, +platform: U32) -> Config.Config:
 # --worlds DIR over pre-generated world dumps. --platform overrides the config's platform.
 def run_query(+q: Args.Query, loaded: Result<&1, &1, U32 & String, Config.Config>) -> IO(Unit):
   match q loaded:
-    case Args.Query{_, _, _, _, +json, _, _, _, _, _, _} Fail{failure}:
+    case Args.Query{_, _, _, _, +json, _, _, _, _, _, _, _} Fail{failure}:
       SearchReport.fail_job(json, failure)
-    case Args.Query{_, _, _, _, _, _, +platform, +worlds, _, _, _} Done{Config.Config{+windows, +build, +level, +laters, +unsupported, +names}}:
+    case Args.Query{_, _, _, _, _, _, +platform, +worlds, _, _, _, _} Done{Config.Config{+windows, +build, +level, +laters, +unsupported, +names}}:
       with_worlds(build, worlds, q, with_platform(Config.Config{windows, build, level, laters, unsupported, names}, platform))

@@ -60,7 +60,7 @@ generators=(
     gen_catalog.py gen_world_catalog.py gen_cave_catalog.py gen_cave_story.py gen_search_vocab.py gen_blob.py
     gen_strings.py gen_enums.py gen_closures.py gen_rooms.py gen_tasks.py gen_distribute.py "gen_distribute.py picks"
     gen_layouts.py "gen_layouts.py props" gen_ocean.py gen_ocean_convert.py gen_constants.py gen_story.py gen_tiles.py
-    gen_populate.py gen_ocean_post.py gen_pow.py gen_powf.py gen_gen.py
+    gen_populate.py gen_ocean_post.py gen_pow.py gen_powf.py gen_gen.py gen_prefab_places.py
 )
 
 use_build() {

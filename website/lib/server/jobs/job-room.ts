@@ -24,6 +24,7 @@ import {
     parseOutputLine,
     splitLines
 } from "@/lib/jobs/runner-output";
+import { DEFAULT_SEARCH_MODE, type SearchMode } from "@/lib/jobs/search-mode";
 import { text } from "@/lib/server/http";
 import { randomToken, sha256Hex } from "@/lib/server/tokens";
 import { type Offer, OFFER_ATTEMPTS, pickOffers } from "@/lib/server/vast/offers";
@@ -60,6 +61,7 @@ const CRASHED = "The search crashed. Unused credits were refunded.";
 const CONFIG_REJECTED = "The finder rejected the search config. Unused credits were refunded.";
 const CANCELLED = "The search was cancelled. Unused credits were refunded.";
 const RESULT_TOO_LARGE = "The search found more than can be saved. Unused credits were refunded.";
+const WRONG_MODE = "The search machine can't run this search mode yet. Your credits were refunded.";
 const FLOODED = "The search printed more output than expected. Unused credits were refunded.";
 
 export interface JobSpec {
@@ -73,6 +75,8 @@ export interface JobSpec {
     platform: Platform;
     origin: string;
     timings?: boolean;
+    /** Left out in rooms from before search modes, which are lossless. */
+    mode?: SearchMode;
 }
 
 type ResultKind = "search" | "config-error" | "none";
@@ -127,7 +131,7 @@ const EXIT_ENDINGS: Record<ExitKind, EndingKind> = {
     crash: failed(CRASHED, "search")
 };
 
-const PROGRESS_KINDS = new Set<OutputLine["kind"]>(["progress", "speed", "timings"]);
+const PROGRESS_KINDS = new Set<OutputLine["kind"]>(["progress", "speed", "seeds", "timings"]);
 
 export const RUNNER_GET_STATUSES = new Set<JobStatus>(["starting", "running"]);
 export const RUNNER_POST_STATUSES = new Set<JobStatus>(["running"]);
@@ -254,11 +258,18 @@ export class JobRoom extends DurableObject<Cloudflare.Env> {
         return new Response(readable, { headers: SSE_HEADERS });
     }
 
-    /** `GET /api/runner/<id>`. The first call starts the billed search. */
-    async runnerConfig(authorization: string | null): Promise<Response> {
+    /**
+     * `GET /api/runner/<id>`. The first call starts the billed search. `modeHeader` is the mode the runner will search
+     * in; one from before search modes sends none and always runs a lossless search.
+     */
+    async runnerConfig(authorization: string | null, modeHeader: string | null): Promise<Response> {
         const refusal = await this.refuseRunner(authorization, RUNNER_GET_STATUSES);
         if (refusal !== null) return refusal;
         if ((this.state as RoomState).received > 0) return text(409, "The search already started.");
+        if ((modeHeader ?? DEFAULT_SEARCH_MODE) !== this.mode) {
+            await this.record(failed(WRONG_MODE, "none", false), Date.now());
+            return text(409, "This runner can't run the search's mode.");
+        }
         if ((this.state as RoomState).status === "starting") await this.begin();
         return text(200, JSON.stringify(upgradeConfig(JSON.parse(this.spec.config))), { "Content-Type": "application/json" });
     }
@@ -300,6 +311,10 @@ export class JobRoom extends DurableObject<Cloudflare.Env> {
 
     private get spec(): JobSpec {
         return this.job as JobSpec;
+    }
+
+    private get mode(): SearchMode {
+        return this.spec.mode ?? DEFAULT_SEARCH_MODE;
     }
 
     private save(patch: Partial<RoomState>): void {
@@ -412,6 +427,7 @@ export class JobRoom extends DurableObject<Cloudflare.Env> {
                 JOB_LIMIT: String(job.wanted),
                 JOB_TIME_LIMIT: String(timeLimitMs / 1000),
                 JOB_START_SEED: String(job.startSeed),
+                JOB_MODE: this.mode,
                 JOB_VERBOSE_TIMINGS: job.timings ? "1" : "0"
             }
         }).then(
@@ -536,6 +552,10 @@ export class JobRoom extends DurableObject<Cloudflare.Env> {
         },
         speed: ({ speeds }) => {
             this.saveProgress({ speeds });
+            return null;
+        },
+        seeds: ({ seeds }) => {
+            this.saveProgress({ seeds });
             return null;
         },
         timings: ({ timings }) => {
