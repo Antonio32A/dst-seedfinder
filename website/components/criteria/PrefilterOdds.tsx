@@ -1,9 +1,8 @@
 "use client";
 
+import { UNSUPPORTED_BROWSER } from "@/lib/browser-search/seedfinder-wasm";
 import { formatApplicableSeeds } from "@/lib/prefilter/odds";
 import { usePrefilterOdds } from "@/lib/prefilter/use-prefilter-odds";
-
-const UNSUPPORTED = "This browser can't run the seedfinder: it needs WebAssembly threads.";
 
 export default function PrefilterOdds() {
     const { supported, status, progress, error, latest, calculate } = usePrefilterOdds();
@@ -12,7 +11,7 @@ export default function PrefilterOdds() {
             <div className="prefilter">
                 <div className="prefilter__row">
                     <button type="button" disabled={!supported || running || latest !== null}
-                            title={supported ? undefined : UNSUPPORTED}
+                            title={supported ? undefined : UNSUPPORTED_BROWSER}
                             onClick={calculate}>
                         {running && latest === null ? `Calculating... ${Math.round(progress * 100)}%` : "Estimate Seeds"}
                     </button>

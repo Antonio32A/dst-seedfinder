@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Toast, { type ToastMessage } from "@/components/ui/Toast";
+import { UNSUPPORTED_BROWSER } from "@/lib/browser-search/seedfinder-wasm";
 import { copyText } from "@/lib/client/clipboard";
 import type { Shard } from "@/lib/config/seedfinder-config";
 import { entityLayer, MAP_GROUPS, mapWorld } from "@/lib/world-map/legend/entity-layer";
@@ -29,7 +30,7 @@ const NOTICES: Record<Exclude<WorldLoad["status"], "ready" | "failed">, string> 
     loading: "Generating the world in your browser...",
     "gave-up": "This seed's world generation gave up, so there's no world to show.",
     crashed: "This seed crashes the game's world generation, so there's no world to show.",
-    unsupported: "This browser can't run the seedfinder: it needs WebAssembly threads."
+    unsupported: UNSUPPORTED_BROWSER
 };
 
 function WorldCanvas({ world: generated, bytes, route, share, view }: {

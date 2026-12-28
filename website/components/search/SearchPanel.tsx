@@ -5,6 +5,7 @@ import SegmentedControl from "@/components/ui/SegmentedControl";
 import Stepper from "@/components/ui/Stepper";
 import TaggedToggle from "@/components/ui/TaggedToggle";
 import { type LocalSearchRequest, MEMORY_PER_THREAD_MB, type SearchTarget } from "@/lib/browser-search/local-search";
+import { UNSUPPORTED_BROWSER } from "@/lib/browser-search/seedfinder-wasm";
 import { ApiError, createJob, loginUrl, type SessionUser } from "@/lib/client/api-client";
 import type { Account } from "@/lib/client/use-account";
 import { DEFAULT_START_SEED, type Platform, type SeedfinderConfig } from "@/lib/config/seedfinder-config";
@@ -43,7 +44,6 @@ interface SearchPanelProps {
 }
 
 const START_SEED_PROBLEM = `The start seed has to be a whole number from 0 to ${SEED_SPACE - 1}.`;
-const UNSUPPORTED = "This browser can't run the seedfinder: it needs WebAssembly threads.";
 const MEMORY = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const TIMINGS_HINT = "Enables timings for how long each options took. This should not be enabled when actually looking for seeds, but only when trying to figure out how to improve seed searching speed.";
 const BROWSER_ONLY_HINT = "Runs on your computer in the browser and stops if you close the tab.";
@@ -124,7 +124,7 @@ function ThreadsField({ browser }: { browser: BrowserSearchOptions }) {
                     <Stepper label="CPU threads" value={threads} min={1} max={cores} onChange={onThreadsChange}/>
                 </div>
                 <p className="hint">
-                    {threads} {threads === 1 ? "thread" : "threads"} will consume
+                    Uses {threads} of {cores} CPU threads and
                     ~{MEMORY.format((threads * MEMORY_PER_THREAD_MB) / 1024)}GB of RAM.
                 </p>
             </div>
@@ -248,7 +248,7 @@ export default function SearchPanel({
                                             value: "browser",
                                             label: "Your browser",
                                             disabled: browser.supported === false,
-                                            title: browser.supported === false ? UNSUPPORTED : undefined
+                                            title: browser.supported === false ? UNSUPPORTED_BROWSER : undefined
                                         },
                                         { value: "cloud", label: "Cloud server" }
                                     ]}
@@ -258,7 +258,7 @@ export default function SearchPanel({
                     )}
                     <p className="hint">
                         {cloud ? TARGET_HINTS[target] : BROWSER_ONLY_HINT}
-                        {browser.supported === false && ` ${UNSUPPORTED}`}
+                        {browser.supported === false && ` ${UNSUPPORTED_BROWSER}`}
                     </p>
                 </div>
                 <div className="search__row">

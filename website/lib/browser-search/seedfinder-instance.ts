@@ -5,7 +5,6 @@ export interface SeedfinderFS {
 
 export interface SeedfinderRun {
     module: WebAssembly.Module;
-    /** The runtime's options between `+RTS` and `-RTS`, then the seedfinder's own arguments. */
     args: string[];
     files?: Record<string, string | Uint8Array>;
     print?: (line: string) => void;

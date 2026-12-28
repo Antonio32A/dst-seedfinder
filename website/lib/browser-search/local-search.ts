@@ -15,9 +15,7 @@ import {
 import { type Chunk, LocalScan } from "./local-scan";
 import { compileSeedfinder } from "./seedfinder-wasm";
 
-/** The search thread plus its share of the layout helper threads. */
-export const CORES_PER_THREAD = 1.35;
-export const MEMORY_PER_THREAD_MB = 300;
+export const MEMORY_PER_THREAD_MB = 140;
 
 export const SEARCH_TARGETS = ["browser", "cloud"] as const;
 export type SearchTarget = (typeof SEARCH_TARGETS)[number];

@@ -4,9 +4,10 @@
 #   (none), main  seedfinder/main.bend  -> build/seedfinder
 #   trace         seedfinder/trace.bend -> build/seedfinder_trace, the debug binary with the trace stages (needs
 #                 BUILD_MIN_FREE_GB of free RAM)
-#   wasm          seedfinder/main.bend  -> build/wasm/seedfinder.{wasm,mjs} (emcc on PATH, or EMCC)
-#   wasm-single   seedfinder/main.bend  -> build/wasm-single/seedfinder.{wasm,mjs}, single-threaded with a
-#                 BUILD_CORPUS_MB (80) corpus in growable memory, for a host without threads (a Cloudflare Worker)
+#   wasm          seedfinder/main.bend  -> build/wasm/seedfinder.{wasm,mjs}, the website's (emcc on PATH, or EMCC)
+#   wasm-single   seedfinder/main.bend  -> build/wasm-single/seedfinder.{wasm,mjs}, the preview Worker's
+#                 Both are single-threaded with growable memory. They differ in the corpus an instance can fill:
+#                 BUILD_CORPUS_MB, by default 512 for wasm and 80 for wasm-single, which has to stay under 128 MB.
 #   ENTRY [OUT]   any program
 # The compiler's JavaScriptCore heap is capped (BUILD_RAM) because JSC sizes it from physical RAM, and on a big machine
 # the build then outgrows its `ulimit -v` (BUILD_VLIMIT). BUILD_TIMEOUT bounds the build.
@@ -33,15 +34,13 @@ trace)
         exit 1
     fi
     ;;
-wasm)
+wasm | wasm-single)
     entry="$root/seedfinder/main.bend"
-    out="$root/build/wasm/seedfinder.wasm"
-    ;;
-wasm-single)
-    entry="$root/seedfinder/main.bend"
-    out="$root/build/wasm-single/seedfinder.wasm"
+    out="$root/build/$1/seedfinder.wasm"
     flags=(--single-thread)
-    export EMCC_CFLAGS="${EMCC_CFLAGS:-} -DBEND_CORPUS_MB=${BUILD_CORPUS_MB:-80}"
+    corpus_mb=512
+    if [[ "$1" == wasm-single ]]; then corpus_mb=80; fi
+    export EMCC_CFLAGS="${EMCC_CFLAGS:-} -DBEND_CORPUS_MB=${BUILD_CORPUS_MB:-$corpus_mb}"
     ;;
 *)
     entry="$1"

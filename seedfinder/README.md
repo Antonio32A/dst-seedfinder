@@ -22,8 +22,8 @@ Only to regenerate `seedfinder/data/` (it's committed, since it only changes eve
 
 ```sh
 scripts/build.sh                                   # -> build/seedfinder
-scripts/build.sh wasm                              # -> build/wasm/seedfinder.{wasm,mjs}
-scripts/build.sh wasm-single                       # single-threaded, for a Cloudflare Worker -> build/wasm-single/
+scripts/build.sh wasm                              # for the website -> build/wasm/seedfinder.{wasm,mjs}
+scripts/build.sh wasm-single                       # for the map preview Worker -> build/wasm-single/
 scripts/build.sh trace                             # debug binary with the trace stages -> build/seedfinder_trace
 scripts/bend.sh seedfinder/main.bend --check-only  # type-check only
 scripts/proof.sh -j 3                              # the laws (LAWS.bend, laws/), run before committing
@@ -32,10 +32,15 @@ scripts/proof.sh -j 3                              # the laws (LAWS.bend, laws/)
 - Use `scripts/build.sh`, not a plain `scripts/bend.sh seedfinder/main.bend -o ...`, or the compiler eats all your RAM (yum!).
 - If the build fails with "machine stack overflowed", retry it. Yes, this is shitty. No, I don't know what causes it.
 - The website's build copies `build/wasm/`, so build wasm first.
-- `wasm-single` runs on the caller's thread (no Web Workers, no SharedArrayBuffer) in growable memory: 102 to 105 MB a
-  world with its 80 MB corpus (`BUILD_CORPUS_MB`; 76 is the least that dumps every tested world, though only the
-  windows forest of seed 59233 needs over 36). A seed with a failed attempt on an oversized map (the windows forest of
-  440560, 1210 tiles wide) needs between 96 and 112 MB of corpus and exits with an out of memory error. Give it its precompiled `WebAssembly.Module` through the factory's `instantiateWasm`, and a fresh instance per run.
+- Both WebAssembly builds run on the caller's thread (no helper threads, no SharedArrayBuffer) in growable memory. Give
+  them their precompiled `WebAssembly.Module` through the factory's `instantiateWasm`, and a fresh instance per run.
+  They only differ in their corpus, the heap that an instance can fill before it exits with an out of memory error
+  (`BUILD_CORPUS_MB`). The memory has the size of the whole corpus from the start, but only the pages in use cost RAM.
+- `wasm-single` fits a Cloudflare Worker's 128 MB: 102 to 105 MB a world with its 80 MB corpus (76 is the least that dumps
+  every tested world, though only the windows forest of seed 59233 needs over 36). A seed with a failed attempt on an
+  oversized map (the windows forest of 440560, 1210 tiles wide) needs between 96 and 112 MB and fails there.
+- `wasm` has 512 MB, so that a search only runs out on worlds far beyond any we've seen: searches that generate
+  every seed's world fill 63 to 99 MB, and up to 128 MB with 440560 among them.
 
 Keep in mind that these binaries may not be portable, so you may have to rebuild it on the system.
 

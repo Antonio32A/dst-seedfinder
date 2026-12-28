@@ -6,7 +6,7 @@ import { type SearchTimings, sumTimings } from "@/lib/jobs/search-timings";
 const FIRST_CHUNK = 64;
 const MIN_CHUNK = 16;
 const MAX_CHUNK = 1 << 24;
-const MAX_GROWTH = 8;
+const MAX_GROWTH = 4;
 const TARGET_CHUNK_MS = 5000;
 
 /** `prefiltered` and `generated` count the seeds whose level table was checked and the worlds generated. */
@@ -24,12 +24,15 @@ export interface Chunk {
 
 /**
  * Seeds are decided up to the first unfinished chunk's progress; the search is done once that decided prefix holds
- * `wanted` hits or covers every seed.
+ * `wanted` hits or covers every seed. A chunk is sized by the speed of all the finished ones: a single early chunk may
+ * hold no world to generate, and sized by its speed, the next one would hold up the decided prefix for a long time.
  */
 export class LocalScan {
     private readonly chunks: Chunk[] = [];
     private claimed = 0;
     private chunkSize = FIRST_CHUNK;
+    private finishedSeeds = 0;
+    private finishedMs = 0;
 
     constructor(
         readonly startSeed: number,
@@ -62,8 +65,10 @@ export class LocalScan {
         chunk.prefiltered = Math.max(chunk.prefiltered, scanned);
         chunk.finished = true;
         if (scanned <= 0 || elapsedMs <= 0) return;
-        const fitted = Math.round((scanned * TARGET_CHUNK_MS) / elapsedMs);
-        this.chunkSize = Math.max(MIN_CHUNK, Math.min(fitted, this.chunkSize * MAX_GROWTH, MAX_CHUNK));
+        this.finishedSeeds += scanned;
+        this.finishedMs += elapsedMs;
+        const fitted = Math.round((this.finishedSeeds * TARGET_CHUNK_MS) / this.finishedMs);
+        this.chunkSize = Math.max(MIN_CHUNK, Math.min(fitted, scanned * MAX_GROWTH, MAX_CHUNK));
     }
 
     counts(): SpeedCounts {

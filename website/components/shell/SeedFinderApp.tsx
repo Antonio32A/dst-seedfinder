@@ -8,12 +8,8 @@ import { PrefilterOddsProvider } from "@/lib/prefilter/use-prefilter-odds";
 import SearchPanel from "@/components/search/SearchPanel";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import Toast, { type ToastMessage } from "@/components/ui/Toast";
-import {
-    CORES_PER_THREAD,
-    DEFAULT_SEARCH_TARGET,
-    SEARCH_TARGETS,
-    type SearchTarget
-} from "@/lib/browser-search/local-search";
+import { chosenThreads, type StoredThreads } from "@/lib/browser-search/chosen-threads";
+import { DEFAULT_SEARCH_TARGET, SEARCH_TARGETS, type SearchTarget } from "@/lib/browser-search/local-search";
 import { canRunSeedfinder } from "@/lib/browser-search/seedfinder-wasm";
 import { useLocalSearch } from "@/lib/browser-search/use-local-search";
 import { copyText } from "@/lib/client/clipboard";
@@ -46,12 +42,11 @@ import SiteHeader from "./SiteHeader";
 import ToolsPanel from "./ToolsPanel";
 import WorldSwitch from "./WorldSwitch";
 
-interface StoredSearch {
+interface StoredSearch extends StoredThreads {
     config: unknown;
     wanted: unknown;
     maxCost: unknown;
     target?: unknown;
-    threads?: unknown;
 }
 
 interface RestoredSearch {
@@ -59,10 +54,10 @@ interface RestoredSearch {
     wanted: number;
     maxCost: number;
     target: SearchTarget;
-    threads: number | null;
+    cpuThreads: number | null;
 }
 
-function readStored(): RestoredSearch | null {
+function readStored(cores: number): RestoredSearch | null {
     try {
         const raw = window.localStorage.getItem(STORAGE_KEY);
         if (!raw) return null;
@@ -70,8 +65,7 @@ function readStored(): RestoredSearch | null {
         const wanted = WANTED_OPTIONS.find((option) => option === stored.wanted) ?? DEFAULT_WANTED;
         const maxCost = isValidMaxCost(stored.maxCost) ? stored.maxCost : DEFAULT_MAX_COST;
         const target = SEARCH_TARGETS.find((option) => option === stored.target) ?? DEFAULT_SEARCH_TARGET;
-        const threads = Number.isInteger(stored.threads) ? (stored.threads as number) : null;
-        return { config: stored.config, wanted, maxCost, target, threads };
+        return { config: stored.config, wanted, maxCost, target, cpuThreads: chosenThreads(stored, cores) };
     } catch {
         return null;
     }
@@ -83,13 +77,14 @@ export default function SeedFinderApp({ cloud }: { cloud: boolean }) {
     const [maxCost, setMaxCost] = useState(DEFAULT_MAX_COST);
     const [target, setTarget] = useState<SearchTarget>(DEFAULT_SEARCH_TARGET);
     const [cores, setCores] = useState(1);
-    const [threads, setThreads] = useState(1);
+    const [cpuThreads, setCpuThreads] = useState<number | null>(null);
     const [browserSupported, setBrowserSupported] = useState<boolean | null>(null);
     const [restored, setRestored] = useState(false);
     const [pendingPreset, setPendingPreset] = useState<Preset | null>(null);
     const [toast, setToast] = useState<ToastMessage | null>(null);
     const account = useAccount(cloud);
     const localSearch = useLocalSearch();
+    const threads = clamp(cpuThreads ?? cores, 1, cores);
 
     const config = useMemo(() => toSeedfinderConfig(state), [state]);
     const issues = useMemo(() => validateSearch(state), [state]);
@@ -106,20 +101,20 @@ export default function SeedFinderApp({ cloud }: { cloud: boolean }) {
     useEffect(() => {
         const url = new URL(window.location.href);
         const shared = url.searchParams.get("c");
-        const stored = readStored();
+        const logicalCores = Math.max(1, navigator.hardwareConcurrency || 1);
+        const stored = readStored(logicalCores);
         const initial = (shared ? decodeShareParam(shared) : null) ?? stored?.config;
         if (initial) setState(fromSeedfinderConfig(initial)); // eslint-disable-line react-hooks/set-state-in-effect
         const dropped = droppedNotice(initial);
         if (dropped) notify(`Search loaded. ${dropped}`);
-        const logicalCores = Math.max(1, navigator.hardwareConcurrency || 1);
         const supported = canRunSeedfinder();
         setCores(logicalCores);
-        setThreads(clamp(stored?.threads ?? Math.floor(logicalCores / CORES_PER_THREAD), 1, logicalCores));
         setBrowserSupported(supported);
         setTarget(supported ? (stored?.target ?? DEFAULT_SEARCH_TARGET) : "cloud");
         if (stored) {
             setWanted(stored.wanted);
             setMaxCost(stored.maxCost);
+            setCpuThreads(stored.cpuThreads);
         }
         if (shared !== null) {
             url.searchParams.delete("c");
@@ -131,10 +126,10 @@ export default function SeedFinderApp({ cloud }: { cloud: boolean }) {
     useEffect(() => {
         if (!restored) return;
         try {
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ config, wanted, maxCost, target, threads }));
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ config, wanted, maxCost, target, cpuThreads }));
         } catch {
         }
-    }, [config, wanted, maxCost, target, threads, restored]);
+    }, [config, wanted, maxCost, target, cpuThreads, restored]);
 
     const changeShard = (shard: Shard) => {
         const switched = switchShard(state, shard);
@@ -193,7 +188,7 @@ export default function SeedFinderApp({ cloud }: { cloud: boolean }) {
                                 supported: browserSupported,
                                 cores,
                                 threads,
-                                onThreadsChange: setThreads,
+                                onThreadsChange: setCpuThreads,
                                 running: localSearch.active,
                                 onStart: localSearch.start
                             }}
