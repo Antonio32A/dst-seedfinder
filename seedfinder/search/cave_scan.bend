@@ -112,11 +112,21 @@ def level_rounds(+build: Builds.Build, +q: Args.Query, +config: CaveConfig.Confi
         world_rounds(build, SearchScan.round_fuel(), SearchScan.Round{0, Nil{}, Timings.started(laters)}, SearchScan.Scan{start, total, SearchScan.min_round(), 0, Nil{}, 0, 0n},
           Args.Query{start, total, limit, time_ms, json, None{}, Bool.pick(U32, windows, 1, 2), None{}, True{}, timings, None{}, Mode.Unset{}}, [level], started, started, Speed.started(), SearchReport.name_at(names, 0))
 
+def with_platform(+config: CaveConfig.Config, +platform: U32) -> CaveConfig.Config:
+  match config:
+    case CaveConfig.Config{+windows, +build, +level, +laters, +names}:
+      CaveConfig.Config{Bool.pick(Bool, U32.is_zero(platform), windows, U32.is_eq(platform, 1)), build, level, laters, names}
+
+def with_worlds(+build: Builds.Build, worlds: Maybe<&2, String>, +q: Args.Query, +config: CaveConfig.Config) -> IO(Unit):
+  match worlds config:
+    case None{} CaveConfig.Config{_, _, _, +laters, _}:
+      Bool.pick(IO(Unit), SearchScan.any_rules(laters), SearchGenerated.run(build, q, ShardSearch.of_caves(config)), level_rounds(build, q, config))
+    case Some{+dir} CaveConfig.Config{_, _, _, +laters, _}:
+      Bool.pick(IO(Unit), SearchScan.any_rules(laters), SearchWorlds.run(build, q, ShardSearch.of_caves(config), dir), level_rounds(build, q, config))
+
 # world find on the caves shard: the level table scan, or (with parts B-E) the search over caves worlds generated in
-# memory, or with --worlds DIR over pre-generated caves world dumps.
+# memory, or with --worlds DIR over pre-generated caves world dumps. --platform overrides the config's platform.
 def run_query(+q: Args.Query, +config: CaveConfig.Config) -> IO(Unit):
   match q config:
-    case Args.Query{_, _, _, _, _, _, _, None{}, _, _, _, _} CaveConfig.Config{_, +build, _, +laters, _}:
-      Bool.pick(IO(Unit), SearchScan.any_rules(laters), SearchGenerated.run(build, q, ShardSearch.of_caves(config)), level_rounds(build, q, config))
-    case Args.Query{_, _, _, _, _, _, _, Some{+dir}, _, _, _, _} CaveConfig.Config{_, +build, _, +laters, _}:
-      Bool.pick(IO(Unit), SearchScan.any_rules(laters), SearchWorlds.run(build, q, ShardSearch.of_caves(config), dir), level_rounds(build, q, config))
+    case Args.Query{_, _, _, _, _, _, +platform, +worlds, _, _, _, _} CaveConfig.Config{+windows, +build, +level, +laters, +names}:
+      with_worlds(build, worlds, q, with_platform(CaveConfig.Config{windows, build, level, laters, names}, platform))
