@@ -68,7 +68,7 @@ export interface LocalSearchState {
 type Failure = Pick<FailureReport, "error" | "event" | "exit">;
 
 interface Slot {
-    worker: Worker;
+    worker: Worker | null;
     chunk: Chunk | null;
     startedAt: number;
     summary: DoneSummary | null;
@@ -128,7 +128,7 @@ export function startLocalSearch(request: LocalSearchRequest, onChange: (state: 
         status = next;
         error = reason;
         errorReport = report;
-        for (const slot of slots) slot.worker.terminate();
+        for (const slot of slots) slot.worker?.terminate();
         flush();
     };
 
@@ -150,6 +150,8 @@ export function startLocalSearch(request: LocalSearchRequest, onChange: (state: 
         const { from, to } = chunk;
         const { wanted: limit, mode, timings } = request;
         const run: LocalRun = { module, from, to, limit, config, mode, timings };
+        slot.worker?.terminate();
+        slot.worker = listenedWorker(slot);
         slot.worker.postMessage(run);
     };
 
@@ -206,8 +208,9 @@ export function startLocalSearch(request: LocalSearchRequest, onChange: (state: 
         assign(slot);
     };
 
-    const listen = (slot: Slot) => {
-        slot.worker.onmessage = ({ data }: MessageEvent<WorkerMessage>) => {
+    const listenedWorker = (slot: Slot) => {
+        const worker = new Worker(new URL("./local-search.worker.ts", import.meta.url), { type: "module" });
+        worker.onmessage = ({ data }: MessageEvent<WorkerMessage>) => {
             slot.heard = true;
             if (data.type === "line" && data.stderr) appendTail(slot.stderr, data.line);
             const chunk = slot.chunk;
@@ -216,12 +219,13 @@ export function startLocalSearch(request: LocalSearchRequest, onChange: (state: 
             else exited(slot, chunk, data);
             update();
         };
-        slot.worker.onerror = (event) => {
+        worker.onerror = (event) => {
             event.preventDefault();
             const details = workerErrorDetails(event);
             const ran = slots.some((each) => each.heard);
             fail(slot, { error: workerErrorMessage(details, ran, slot.lastError), event: details, exit: null });
         };
+        return worker;
     };
 
     compileSeedfinder().then(
@@ -232,7 +236,7 @@ export function startLocalSearch(request: LocalSearchRequest, onChange: (state: 
             meter = new SpeedMeter(performance.now());
             for (let index = 0; index < request.threads; index++) {
                 const slot: Slot = {
-                    worker: new Worker(new URL("./local-search.worker.ts", import.meta.url), { type: "module" }),
+                    worker: null,
                     chunk: null,
                     startedAt: 0,
                     summary: null,
@@ -242,7 +246,6 @@ export function startLocalSearch(request: LocalSearchRequest, onChange: (state: 
                     heard: false
                 };
                 slots.push(slot);
-                listen(slot);
                 assign(slot);
             }
             flush();

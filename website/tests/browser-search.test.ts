@@ -66,6 +66,40 @@ describe("the chunks of a browser search", () => {
     });
 });
 
+describe("the workers of a browser search", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("run one chunk each, and are terminated before the next one starts", async () => {
+        const log: string[] = [];
+        const workers: { onmessage: (event: { data: WorkerMessage }) => void }[] = [];
+        vi.stubGlobal("window", globalThis);
+        vi.stubGlobal("fetch", () => Promise.resolve(new Response(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]))));
+        vi.stubGlobal("Worker", class {
+            id = workers.length;
+            postMessage = () => log.push(`run ${this.id}`);
+            terminate = () => log.push(`terminate ${this.id}`);
+            onmessage = () => {
+            };
+
+            constructor() {
+                workers.push(this);
+            }
+        });
+        const config = { build: 756039, filters: [] } as unknown as LocalSearchState["request"]["config"];
+        const request = { config, wanted: 1, startSeed: 0, threads: 1, mode: "lossless" as const, timings: false };
+        const cancel = startLocalSearch(request, () => {
+        });
+        await vi.waitFor(() => expect(workers).toHaveLength(1));
+        const done = JSON.stringify({ stopped: "end", scanned: 64, last_scanned: 63, next_seed: 64, hits: 0 });
+        workers[0].onmessage({ data: { type: "line", line: `done ${done}`, stderr: false } });
+        workers[0].onmessage({ data: { type: "exit", code: 1, error: null } });
+
+        expect(log).toEqual(["run 0", "terminate 0", "run 1"]);
+        cancel();
+        expect(log.at(-1)).toBe("terminate 1");
+    });
+});
+
 describe("a browser search whose instance runs out of memory", () => {
     afterEach(() => vi.unstubAllGlobals());
 

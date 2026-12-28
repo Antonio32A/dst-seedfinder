@@ -85,29 +85,22 @@ export interface TuningHandle {
 
 /** Finds a prefilter for the config on `threads` workers. */
 export function startTuning(options: Omit<TuningOptions, "run">): TuningHandle {
-    const workers: Worker[] = [];
-    const idle: Worker[] = [];
+    const workers = new Set<Worker>();
     let cancelled = false;
 
     const stop = () => {
         for (const worker of workers) worker.terminate();
     };
 
-    const claimWorker = () => {
-        const waiting = idle.pop();
-        if (waiting) return waiting;
-        const worker = new Worker(new URL("./tuning-worker.ts", import.meta.url), { type: "module" });
-        workers.push(worker);
-        return worker;
-    };
-
     const run: RunPrefilter = async (args, files) => {
         const module = await compileSeedfinder();
         return new Promise((resolve, reject) => {
             if (cancelled) return;
-            const worker = claimWorker();
+            const worker = new Worker(new URL("./tuning-worker.ts", import.meta.url), { type: "module" });
+            workers.add(worker);
             worker.onmessage = ({ data }: MessageEvent<TuningMessage>) => {
-                idle.push(worker);
+                worker.terminate();
+                workers.delete(worker);
                 if ("failure" in data) reject(new Error(data.failure));
                 else resolve(data.lines);
             };
