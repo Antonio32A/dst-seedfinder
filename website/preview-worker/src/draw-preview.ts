@@ -9,26 +9,25 @@ interface PreviewPage {
 
 export async function drawPreview(env: Env, dump: Uint8Array, view: string | undefined): Promise<Uint8Array> {
     const browser = await openBrowser(env.BROWSER, Number(env.BROWSER_KEEP_ALIVE_MS));
+    let drawn = false;
     try {
         const page = await browser.newPage();
-        try {
-            const loaded = await page.goto(new URL("/map/preview", env.PREVIEW_ORIGIN).href, {
-                waitUntil: "domcontentloaded",
-                timeout: PAGE_TIMEOUT_MS
-            });
-            if (loaded !== null && !loaded.ok()) throw new Error(`The preview page answered ${loaded.status()}.`);
-            await page.waitForFunction(() => typeof (globalThis as PreviewPage).renderMapPreview === "function", { timeout: PAGE_TIMEOUT_MS });
-            const image = await page.evaluate(
-                (dump, view) => (globalThis as PreviewPage).renderMapPreview!(dump, { view }),
-                Buffer.from(dump).toString("base64"),
-                view
-            );
-            return new Uint8Array(Buffer.from(image, "base64"));
-        } finally {
-            await page.close();
-        }
+        const loaded = await page.goto(new URL("/map/preview", env.PREVIEW_ORIGIN).href, {
+            waitUntil: "domcontentloaded",
+            timeout: PAGE_TIMEOUT_MS
+        });
+        if (loaded !== null && !loaded.ok()) throw new Error(`The preview page answered ${loaded.status()}.`);
+        await page.waitForFunction(() => typeof (globalThis as PreviewPage).renderMapPreview === "function", { timeout: PAGE_TIMEOUT_MS });
+        const image = await page.evaluate(
+            (dump, view) => (globalThis as PreviewPage).renderMapPreview!(dump, { view }),
+            Buffer.from(dump).toString("base64"),
+            view
+        );
+        await page.close();
+        drawn = true;
+        return new Uint8Array(Buffer.from(image, "base64"));
     } finally {
-        await browser.disconnect();
+        await (drawn ? browser.disconnect() : browser.close().catch(() => undefined));
     }
 }
 
@@ -40,5 +39,5 @@ async function openBrowser(endpoint: BrowserWorker, keepAlive: number): Promise<
             console.warn(`Browser session ${sessionId} couldn't be joined: ${error}`);
         }
     }
-    return puppeteer.launch(endpoint, { keep_alive: keepAlive });
+    return puppeteer.launch(endpoint, { keep_alive: keepAlive, lab: true });
 }
