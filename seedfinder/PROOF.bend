@@ -31,6 +31,7 @@ import ./laws/placed_rules.bend as LawsPlacedRules
 import ./laws/powf_glibc.bend as LawsPowfGlibc
 import ./laws/powf_msvcr90.bend as LawsPowfMsvcr90
 import ./laws/powf_msvcr90_vm.bend as LawsPowfMsvcr90Vm
+import ./laws/prefilter.bend as LawsPrefilter
 import ./laws/route_back_to.bend as LawsRouteBackTo
 import ./laws/route_repeats.bend as LawsRouteRepeats
 import ./laws/route_round_trip.bend as LawsRouteRoundTrip

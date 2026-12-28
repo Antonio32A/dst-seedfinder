@@ -62,6 +62,7 @@ build/seedfinder setpiece show 123456
 build/seedfinder +RTS --threads 16 -RTS world find --shard caves --limit 5 --config caves.json  # cave seeds by level table
 build/seedfinder world show 123456 --shard caves                                                # the caves level table
 build/seedfinder +RTS --threads 16 -RTS world odds 0 9999999 --config config.json               # how common each task and set piece is
+build/seedfinder +RTS --threads 16 -RTS world prefilter --config config.json --loss 50          # `generation` rules that speed the search up
 build/seedfinder +RTS --threads 1 -RTS gen 123456 --platform windows
 build/seedfinder +RTS --threads 1 -RTS gen 123456 --platform linux --shard caves --dump 3  # the caves up to the mazes
 build/seedfinder +RTS --threads 1 -RTS gen 123456 --platform linux --shard caves           # the whole caves worldgen
@@ -111,6 +112,10 @@ stream (the position of a real attempt's `generate_begin`) to check the attempts
 line, `odds {"seeds":N,"candidates":C,"tasks":{...},"setpieces":{...}}`: `seeds` is how many have a level table, `candidates` how
 many of them are candidates of the config (all without one), and the two objects count the seeds that choose each task or
 place each set piece at least once (names that no seed has are left out). The website sums the lines of its workers.
+
+`world prefilter --config F [--loss PERCENT] [--samples WORLDS] [--mode MODE]` finds `generation` rules that make a search in
+that mode (as in `world find`) find matches faster and says how many matches they lose ([docs/config.md](../docs/config.md) section 10). `prefilter/plan.bend` decides each step from what
+was seen so far, so the website can run the steps on its own workers (`prefilter/lines.bend` is the format between them).
 
 `world eval --config F --world DUMP.dstw [--build NUMBER] [--json] [--fast]` checks one config against one world dump.
 Both read the format of [docs/world-dump.md](../docs/world-dump.md) (version 3, older dumps have to be regenerated), and

@@ -11,6 +11,7 @@ import ./search/cave_scan.bend as CaveScan
 import ./search/cave_setpiece.bend as CaveSetpiece
 import ./search/odds.bend as SearchOdds
 import ./search/eval.bend as SearchEval
+import ./prefilter/command.bend as PrefilterCommand
 import ./gen/run.bend as GenRun
 import ./gen/dump.bend as GenDump
 import ./native/f64.bend as NativeF64
@@ -31,6 +32,9 @@ import ./native/f64.bend as NativeF64
 #     level table of seeds FROM..TO, one JSON line each (the config is only validated)
 #   seedfinder world odds FROM [TO] [--config filters.json] [--shard forest|caves] [--build NUMBER]
 #     one line `odds {...}`: how many of the seeds FROM..TO choose each task, place each set piece and are candidates of the config (docs/config.md sections 1, 4 A)
+#   seedfinder world prefilter --config filters.json [--loss PERCENT] [--samples WORLDS] [--mode MODE]
+#     finds the `generation` rules that make a search in a mode of `world find` find matches fastest while they lose at
+#     most PERCENT (default 50) of them, from about WORLDS (default 4000) generated worlds (docs/config.md section 10)
 #   seedfinder world dump SEED [TO] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--kk native|bend] -o PATH
 #     parallel worldgen of seeds SEED..TO into world dumps (docs/world-dump.md): PATH is the dump of SEED, or with TO
 #     an existing folder for PATH/<seed>.dstw; one line per seed
@@ -112,7 +116,7 @@ def gen(+args: List<&2, String>) -> IO(Unit):
     gen_on(args, shard)
 
 def usage() -> IO(Unit):
-  IO.die(Unit, 2, "usage: seedfinder setpiece find [FROM] [TO] [Name[:min[:max]] ...] [--shard forest|caves] [--build NUMBER] | seedfinder setpiece show FROM [TO] [--shard forest|caves] [--build NUMBER] | seedfinder world find [FROM [TO]] [--start-seed S] [--limit N] [--time-limit SECONDS] [--json] [--config filters.json] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--worlds DIR] [--kk native|bend] [--mode lossless|fast] | seedfinder world show FROM [TO] [--config filters.json] [--shard forest|caves] [--build NUMBER] | seedfinder world odds FROM [TO] [--config filters.json] [--shard forest|caves] [--build NUMBER] | seedfinder world dump SEED [TO] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--kk native|bend] -o PATH | seedfinder gen SEED [TO] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--times] [--kk native|bend] [--dump BITS] [--draws N]")
+  IO.die(Unit, 2, "usage: seedfinder setpiece find [FROM] [TO] [Name[:min[:max]] ...] [--shard forest|caves] [--build NUMBER] | seedfinder setpiece show FROM [TO] [--shard forest|caves] [--build NUMBER] | seedfinder world find [FROM [TO]] [--start-seed S] [--limit N] [--time-limit SECONDS] [--json] [--config filters.json] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--worlds DIR] [--kk native|bend] [--mode lossless|fast] | seedfinder world show FROM [TO] [--config filters.json] [--shard forest|caves] [--build NUMBER] | seedfinder world odds FROM [TO] [--config filters.json] [--shard forest|caves] [--build NUMBER] | seedfinder world prefilter --config filters.json [--loss PERCENT] [--samples WORLDS] [--mode MODE] | seedfinder world dump SEED [TO] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--kk native|bend] -o PATH | seedfinder gen SEED [TO] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--times] [--kk native|bend] [--dump BITS] [--draws N]")
 
 def trace_moved() -> IO(Unit):
   IO.die(Unit, 2, "seedfinder: trace is in the debug binary: seedfinder_trace trace SEED --stage NAME [--platform windows|linux] [--build NUMBER] [--input FILE] (scripts/build.sh trace)")
@@ -140,7 +144,8 @@ def world(+args: List<&2, String>) -> IO(Unit):
     Bool.pick(IO(Unit), String.eq(mode, "find"), world_find(args),
       Bool.pick(IO(Unit), String.eq(mode, "eval"), SearchEval.run(args),
         Bool.pick(IO(Unit), String.eq(mode, "odds"), world_odds(args),
-        Bool.pick(IO(Unit), String.eq(mode, "dump"), GenDump.run(args), usage())))))
+        Bool.pick(IO(Unit), String.eq(mode, "prefilter"), PrefilterCommand.run(args),
+        Bool.pick(IO(Unit), String.eq(mode, "dump"), GenDump.run(args), usage()))))))
 
 def selftest(+args: List<&2, String>) -> IO(Unit):
   +cases = Args.read_or(Args.flag_value(args, "--cases"), 1000000)

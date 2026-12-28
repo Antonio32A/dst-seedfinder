@@ -691,3 +691,77 @@ boons are generated:
 `"through": "land"` gives `config: unknown key "through" in filters[0].tiles[0]`, 7 stops give
 `config: filters[0].routes[0].visit has 7 stops (at most 6)`, `"platform": "Windows"` gives
 `config: unknown platform "Windows" (windows or linux)`.
+
+## 10. Finding a prefilter
+
+```
+seedfinder world prefilter --config filters.json [--loss PERCENT] [--samples WORLDS] [--mode MODE]
+```
+
+A level table costs thousands of times less than a world, so `generation` rules that few matches break make a search
+faster, even when the config doesn't need them. `world prefilter` looks for such rules: the ones with which the search
+finds the most **matches per second** while it misses at most `--loss` percent of all matches (1–99, default 50). It
+generates about `--samples` worlds for that (500–100000, default 4000; it can stop earlier) and changes nothing by itself.
+
+`--mode` is the mode the config will be searched with (section 8, **Modes**), lossless without it. Speeds and losses are
+those of a search in that mode, so use the rules with the same one: a mode that drops most seeds early gains less from
+them.
+
+**Speedup.** With `K` the share of the matches that the rules keep, `P` the share of the candidates they keep, `w` how much
+longer such a candidate takes than an average one, and `r` the time spent on level tables per candidate over the time per
+candidate's world, the search finds `K · (1 + r) / (P · w + r)` times as many matches per second. A speedup of 10 with a
+loss of 60% means that matches come 10 times as fast, and that a scan of every seed would find 40% of those it would
+find without the rules. `r` and `w` are measured with searches of the config in its mode (`w` for the options at the
+end). A fast search drops fewer of the seeds that rules for good worlds leave, so their `w` is often above 1 there.
+
+**Loss.** Only the matches that these rules add to the missed ones. A mode that isn't lossless misses some by itself,
+with and without the rules: of the matches it does find, the rules lose this share. A search that finds two thirds of all
+matches and gets rules with a loss of 30% finds about 47% of all matches.
+
+**How it measures.** Matches are too rare to count, so it counts near matches: worlds that match once the config's bounds
+are loosened by some factor, the smallest that does it for each world and filter. It learns on half of the worlds which
+rules hold more near matches than chance puts there: optional tasks required or excluded, `prefab_swaps`, set pieces, and all
+optional tasks that give some story key. The other half are worlds it hasn't used yet. Only they decide the numbers it
+prints, so a rule that looked good by luck shows its real loss. A world that the mode drops counts as no match. Whether
+it is dropped is decided with the loosest bounds, so near matches show less of what the mode misses by itself than real
+matches would; that changes the loss only if the mode treats matches with and without the rules differently.
+
+It prints one line, `prefilter {json}`:
+
+| Field | Meaning |
+|---|---|
+| `status` | `found`: an option is recommended. `over_loss`: rules help, but none of them can promise the accepted loss. `no_gain`: no rules make this search faster. `no_evidence`: too few worlds came near a match to say anything. |
+| `accepted_loss`, `worlds` | `--loss`, and how many worlds were generated. |
+| `tables_per_world` | How many level tables took as long as one world of this search. |
+| `matches` | Seeds among them that match the config as written (a search in a mode that isn't lossless can still miss them). |
+| `filters` | The names of the config's filters. |
+| `options` | The rules that were checked and help, at most 6. |
+
+Each option:
+
+| Field | Meaning |
+|---|---|
+| `generation` | The rules to add to the config's own `generation` (all of both must hold). |
+| `recommended` | Whether it is the one to use: of the options whose `loss.at_most` is within the accepted loss, take the highest `speedup.at_least` and those at most a fifth slower, and of these the one with the lowest `loss.at_most`. |
+| `loss` | The percentage of the matches the search finds without them that these rules miss: the `likely` value, and `at_most`, which holds with about 84% confidence. |
+| `speedup` | `likely` and, with the same confidence, `at_least`. |
+| `seeds` | How many of all 2^32 seeds stay candidates. |
+| `loosened` | How many times looser than written the bounds were where the loss was measured; 1 is the config as written. |
+| `near` | How many of the worlds each filter held on at that point, in the order of `filters`. |
+
+**What the numbers can't say.** They hold for matches of the config loosened `loosened` times. Rules usually keep a larger share
+of the matches as the bounds tighten, which makes the loss an upper bound, but nothing guarantees that for a config whose real matches need
+something its near matches don't. The further `loosened` is from 1, the weaker the promise. With several filters, the loss
+is that of all near matches together: a filter with a low number in `near` hardly counts, and the rules may lose
+all of its matches.
+
+A host that spreads the work over processes, like the website, runs the same steps itself. It keeps every line
+they print in one file, and asks for the next step until it gets a `prefilter` line:
+
+| Command (all with `--config` and the same `--mode`) | Prints |
+|---|---|
+| `world prefilter next --seen FILE [--loss P] [--samples N]` | `measure`, `survey FROM TO`, `round CHECKS TOP CUT FROM TO` (`CUT` is 8 numbers), `time CUT FROM TO` or the answer. A `round` line goes into the file too, before the draws of that round. |
+| `world prefilter measure` | `cost TABLES`, the `tables_per_world` of the answer. One process is enough. |
+| `world prefilter survey FROM TO` | `surveyed N`, then one `atoms` line per candidate. The seeds can be split over processes. |
+| `world prefilter grade TOP CUT FROM TO` | One `draw` line per generated world. The seeds can be split over processes. |
+| `world prefilter time CUT FROM TO` | `timed CUT WORLDS MS`: how long the search took for the candidates in the cut. The seeds can be split over processes that run alike. |

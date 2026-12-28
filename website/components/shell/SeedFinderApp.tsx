@@ -177,7 +177,7 @@ export default function SeedFinderApp({ cloud }: { cloud: boolean }) {
                     />
                     <Presets shard={state.shard} onPick={pickPreset}/>
                     <PrefilterOddsProvider config={config} threads={threads} supported={browserSupported === true}>
-                        <CriteriaEditor state={state} onChange={setState}/>
+                        <CriteriaEditor state={state} threads={threads} mode={mode} onChange={setState}/>
                     </PrefilterOddsProvider>
                     <SearchPanel
                             config={config}

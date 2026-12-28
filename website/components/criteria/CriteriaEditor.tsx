@@ -11,17 +11,22 @@ import {
     type WorldFilter
 } from "@/lib/criteria/search-state";
 import { replaceByKey, withoutKey } from "@/lib/criteria/state-helpers";
+import type { SearchMode } from "@/lib/jobs/search-mode";
 import BiomeSection from "./BiomeSection";
 import PrefilterOdds from "./PrefilterOdds";
+import PrefilterTuner from "./PrefilterTuner";
 import ResourceSection from "./ResourceSection";
 import WorldFilterCard from "./WorldFilterCard";
 
 interface CriteriaEditorProps {
     state: SearchState;
+    /** CPU threads for the measurements in the browser. */
+    threads: number;
+    mode: SearchMode;
     onChange: (update: (state: SearchState) => SearchState) => void;
 }
 
-export default function CriteriaEditor({ state, onChange }: CriteriaEditorProps) {
+export default function CriteriaEditor({ state, threads, mode, onChange }: CriteriaEditorProps) {
     const setGeneration = (change: Partial<GenerationPicks>) =>
             onChange((current) => ({ ...current, generation: { ...current.generation, ...change } }));
     const setFilters = (update: (filters: WorldFilter[]) => WorldFilter[]) =>
@@ -41,6 +46,7 @@ export default function CriteriaEditor({ state, onChange }: CriteriaEditorProps)
                         configured first to speed up your search.
                     </p>
                     <PrefilterOdds/>
+                    <PrefilterTuner state={state} threads={threads} mode={mode} onChange={onChange}/>
                     <div className="framed group">
                         <BiomeSection catalog={catalog} biomes={generation.biomes}
                                       onChange={(biomes) => setGeneration({ biomes })}/>

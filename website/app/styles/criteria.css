@@ -521,6 +521,25 @@
     margin: 0;
 }
 
+.tuner__result ul {
+    display: grid;
+    gap: 8px;
+    margin: 8px 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tuner__option {
+    display: grid;
+    gap: 6px;
+    justify-items: start;
+    padding: 10px;
+}
+
+.tuner__option p {
+    margin: 0;
+}
+
 .tag--odds {
     font-variant-numeric: tabular-nums;
 }
