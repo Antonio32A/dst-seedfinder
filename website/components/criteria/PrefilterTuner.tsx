@@ -161,7 +161,7 @@ export default function PrefilterTuner({ state, threads, mode, onChange }: Prefi
                 <div className="prefilter__row">
                     <button type="button" disabled={!supported || progress !== null || !searchable}
                             title={supported ? HINT : UNSUPPORTED_BROWSER} onClick={start}>
-                        {progress === null ? "Speed Up Search" : `Generating worlds... ${percent(progress * 100)}`}
+                        {progress === null ? "Automatically Prefilter" : `Generating worlds... ${percent(progress * 100)}`}
                     </button>
                     <span>Matches these picks may miss (%)</span>
                     <Stepper label="Matches the picks may miss, in percent" value={acceptedLoss} min={MIN_LOSS} max={MAX_LOSS}

@@ -17,7 +17,11 @@ export default function ModeField({ mode, onChange }: ModeFieldProps) {
                         value={mode}
                         onChange={onChange}
                 />
-                <p className="hint">Fast and Fastest find matches sooner when distances are short, but skip seeds, so they miss some, Fastest the most.</p>
+                <p className="hint">
+                    Fast and Fastest skip some seeds that are unlikely to match your filters. This is great when you
+                    have millions of potential seeds, but should not be used if you want to search the entire seed
+                    range, or if your set piece prefiltering already narrows down the search to a small amount of seeds.
+                </p>
             </div>
     );
 }
