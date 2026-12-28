@@ -403,7 +403,7 @@ search [--start-seed S] [--limit N] [--time-limit T] [--json] CONFIG.json
 | `--limit N` | 1..100 | 100 | Stop after N hits. |
 | `--time-limit T` | seconds > 0, fractional (ms precision) | none | Stop once T seconds have passed. It's checked between batches, so it may overshoot slightly. Work in flight at the deadline is dropped and counts as not scanned. |
 | `--json` | | off | Print only the job result object (below) instead of lines. |
-| `--mode M` | `lossless`, `fast` | none | How to search (below). Without it the search is lossless and prints nothing about the mode. |
+| `--mode M` | `lossless`, `fast`, `fastest` | none | How to search (below). Without it the search is lossless and prints nothing about the mode. |
 
 `seedfinder world find` implements this (see `seedfinder/README.md` for its extra flags). With `--worlds DIR`, it
 decides seeds on world dumps ([world-dump.md](world-dump.md)) instead of generating them, like `seedfinder world eval`
@@ -458,6 +458,18 @@ its prefabs are:
 Other rules (`tiles`, `bridges`, `islands`, `placed` set pieces, a distance with only a `min`, a count without a `min`),
 and prefabs that can be anywhere (in the ocean, for example), rule nothing out. When some filter only has those, a fast
 search is a lossless one. `--mode` changes nothing for a search of level tables only or with `--worlds`.
+
+A fastest search does all that and also looks at each try twice before its room positions are known: at how many rooms
+lie between two places in the story's graph, and at the unfinished positions after the first 30 of the layout's 100
+runs. Both only tell how near two places usually end up, so it drops a try when they make a rule unlikely: limits
+measured on 3000 worlds of the build (`scripts/gen/calibrate_drafts.sh`) that 98% of the near pairs of rooms keep to. It
+so misses a few more matches than a fast search, mostly less than a tenth of them, and never reports a wrong one either.
+It gains the most from short distances and routes, where few tries get through. A look takes time on every try, so each is
+used only when it drops enough of 16 stored tries of the build: 2 of them for the first, and 4 in the forest or 8 in the
+caves for the second. That depends on nothing but the build, the shard and the filters. With neither, a fastest search is
+a fast one, as it is with loose lengths, with several filters of which one is nearly always possible, when some filter
+has only `counts` or only lengths of 600 or more (1200 for a route with both stops and an end), or on a build without
+measured limits. Prefabs that can be on the moon island are left out of the two looks, because its rooms come after them.
 
 ```
 seeds {"scanned": C, "candidates": M, "skipped": K}
@@ -724,7 +736,8 @@ rules hold more near matches than chance puts there: optional tasks required or 
 optional tasks that give some story key. The other half are worlds it hasn't used yet. Only they decide the numbers it
 prints, so a rule that looked good by luck shows its real loss. A world that the mode drops counts as no match. Whether
 it is dropped is decided with the loosest bounds, so near matches show less of what the mode misses by itself than real
-matches would; that changes the loss only if the mode treats matches with and without the rules differently.
+matches would; that changes the loss only if the mode treats matches with and without the rules differently. A fastest
+search uses the same looks (section 8) in every step and with the rules: the filters as written decide which ones.
 
 It prints one line, `prefilter {json}`:
 

@@ -73,7 +73,7 @@ npm run build && npm run deploy
 ```
 
 Apply new migrations (`migrations/`) before deploying the site that needs them. A runner image is best pushed and set
-as `RUNNER_IMAGE` before that deploy too: the site refuses to run a search on a runner that doesn't pass on its mode,
+as `RUNNER_IMAGE` before that deploy too: the site refuses to run a search on a runner whose finder doesn't have its mode,
 and refunds it.
 
 ## Map link previews

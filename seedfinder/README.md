@@ -91,9 +91,11 @@ build/seedfinder selftest --cases 20000000                                      
   `PLAN` section); a dump without the one it needs counts as missing.
 - `--kk native|bend`: the layout engine and the Voronoi builds that follow each pass (native C in `native/`), `bend`
   is the slow reference port of both (also on `gen`).
-- `--mode lossless|fast`: `fast` drops a seed when the room positions of one of its attempts rule every filter out
-  (`filters/bounds.bend`, `search/screen.bend`, checked at the stage `tiles`), so it is faster and misses some matches
-  ([docs/config.md](../docs/config.md) section 8).
+- `--mode lossless|fast|fastest`: `fast` drops a seed when the room positions of one of its attempts rule every filter
+  out (`filters/bounds.bend`, `search/screen.bend`, checked at the stage `tiles`), so it is faster and misses some
+  matches ([docs/config.md](../docs/config.md) section 8). `fastest` also checks an attempt after its story
+  (`search/story_floors.bend`) and after the first runs of KK pass 1, against the build's measured limits
+  (`data/draft_limits.bend`), each only if it pays for the config (`search/trial.bend`).
 - `--verbose-timings`: adds a `timings {json}` line to stderr with the time each option (world filter) takes
   ([docs/config.md](../docs/config.md) section 8). It slows the search down: only for finding out what makes one slow.
 
@@ -242,16 +244,20 @@ by the VC9 `random_shuffle` over `rand()` with RAND_MAX 0x7fff and MSVCR90's `po
    (`scripts/gen/lib/boot.lua`), so the event branches of the closures and layouts never run, and regen fails if a
    closure was evaluated with an event on. regen also fails when the build's caves level table differs from the latest
    build's, which the website uses for every build.
-4. `scripts/groundtruth/run_worldgen.sh` with `DST_GAME` on the new install, into `build/groundtruth/<build>/`; then
+4. `scripts/gen/calibrate_drafts.sh <build>`, then `scripts/gen/regen.sh` again: measures the limits of
+   `--mode fastest` on 3000 worlds a shard (about 6 minutes on 2 threads, 2 of them for compiling, and less with
+   more), and stores the 16 attempts a shard that tell which of its looks pay for a config. Needed again only when the
+   build's rooms, layouts or story change. Without it the build's fastest search is a fast one.
+5. `scripts/groundtruth/run_worldgen.sh` with `DST_GAME` on the new install, into `build/groundtruth/<build>/`; then
    the compare scripts with `--build <build>`, and `world dump --build <build>` against its dumps.
    `scripts/groundtruth/compare_caves_early.py build/seedfinder 1-1500 --build <build>` (and `--platform linux`) checks
    the caves search's early check: every early world must be its seed's world with the same tiles, pillar links and
    instances of every prefab outside the generated late set (data/gen_tags.bend `cave_late_prefabs`, from the rooms'
    contents, map tags, bunches and post-populate proxies). A prefab it reports as not late but different is placed
    after ConvertGround by something the generator (`scripts/gen/gen_gen.py` `cave_late`) does not know yet.
-5. `scripts/proof.sh -j 3`. When its worlds differ from the previous build's, add a golden law pinned to the build.
-6. When the catalog changed, regenerate it with the catalog scripts' `--build <build>` (`scripts/catalog/README.md`)
+6. `scripts/proof.sh -j 3`. When its worlds differ from the previous build's, add a golden law pinned to the build.
+7. When the catalog changed, regenerate it with the catalog scripts' `--build <build>` (`scripts/catalog/README.md`)
    and point the registry's `catalog` at it.
-7. Set `"website": true` once the website offers it, and move `latest` when the build goes public.
+8. Set `"website": true` once the website offers it, and move `latest` when the build goes public.
 
 Code changes are needed only when the world generation logic changed: a data-driven feature or a generated flag.

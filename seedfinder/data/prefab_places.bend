@@ -35,6 +35,20 @@ def anywhere_caves(+build: Builds.Build) -> U32:
     case Builds.Build{+number}:
       anywhere_caves_of_number(number)
 
+def late_forest_of_number(+number: U32) -> U32:
+  match number:
+    case 756039:
+      B756039PrefabPlaces.late_forest()
+    case 757748:
+      B757748PrefabPlaces.late_forest()
+    case _:
+      B762172PrefabPlaces.late_forest()
+
+def late_forest(+build: Builds.Build) -> U32:
+  match build:
+    case Builds.Build{+number}:
+      late_forest_of_number(number)
+
 def kind_room_of_number(+number: U32) -> U32:
   match number:
     case 756039:

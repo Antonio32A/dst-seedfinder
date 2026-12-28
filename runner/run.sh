@@ -34,9 +34,16 @@ request() {
     status=$(sed -n 's|.*server returned error: HTTP/[0-9.]* \([0-9]*\).*|\1|p' "$errors")
 }
 
+has_mode() {
+    seedfinder world find 0 0 --mode "$1" >/dev/null 2>&1
+    [ $? -ne 2 ]
+}
+
 fetch_config() {
+    mode=${JOB_MODE:-lossless}
+    has_mode "$mode" || mode=lossless
     while :; do
-        request "$config" --header "X-Mode: ${JOB_MODE:-lossless}"
+        request "$config" --header "X-Finder-Mode: $mode"
         case $status in
         200) return ;;
         410) exit 0 ;;

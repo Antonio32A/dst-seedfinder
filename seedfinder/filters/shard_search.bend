@@ -9,6 +9,7 @@ import ../level/summary.bend as LevelSummary
 import ../level/cave_summary.bend as CaveSummary
 import ../data/gen_tags.bend as GenTagsData
 import ../data/builds.bend as Builds
+import ../data/draft_limits.bend as DraftLimits
 
 # The part A criteria of either shard.
 type Levels is Data:
@@ -21,12 +22,13 @@ type Early is Data:
   Early{jobs: List<&2, List<&2, Evaluate.Job>>, needs: Rules.Needs, sids: List<&2, U32>}
 
 # How `world find --mode` decides seeds: whether its counts are reported, and the bounds that let a fast search drop an
-# attempt early (filters/bounds.bend; none when some filter has no bound).
+# attempt early (filters/bounds.bend; none when some filter has no bound), at JTiles and, in a fastest search, by its story
+# and its draft before the end of KK pass 1.
 type Screen is Data:
-  Screen{counted: Bool, filters: Maybe<&2, List<&2, List<&2, Bounds.Bound>>>}
+  Screen{counted: Bool, filters: Maybe<&2, List<&2, List<&2, Bounds.Bound>>>, stories: Maybe<&2, List<&2, List<&2, Bounds.Bound>>>, drafts: Maybe<&2, List<&2, List<&2, Bounds.Bound>>>}
 
 def unscreened() -> Screen:
-  Screen{False{}, None{}}
+  Screen{False{}, None{}, None{}, None{}}
 
 # A compiled search config of either shard as the world search sees it: the platform, the game build, the shard, the part A criteria
 # of `generation` that pick the candidates, the parts B-E of every filter, what those read from a world, the early check
@@ -123,9 +125,14 @@ def screen(+search: Search) -> Screen:
     case Search{_, _, _, _, _, _, _, _, +screen}:
       screen
 
+def with_screen(+search: Search, +screen: Screen) -> Search:
+  match search:
+    case Search{+windows, +build, +caves, +level, +laters, +names, +needs, +early, _}:
+      Search{windows, build, caves, level, laters, names, needs, early, screen}
+
 def counted(+search: Search) -> Bool:
   match search:
-    case Search{_, _, _, _, _, _, _, _, Screen{+counted, _}}:
+    case Search{_, _, _, _, _, _, _, _, Screen{+counted, _, _, _}}:
       counted
 
 def screen_of(+mode: Mode.Mode, +build: Builds.Build, +caves: Bool, +laters: List<&2, Rules.Later>) -> Screen:
@@ -133,9 +140,13 @@ def screen_of(+mode: Mode.Mode, +build: Builds.Build, +caves: Bool, +laters: Lis
     case Mode.Unset{}:
       unscreened()
     case Mode.Lossless{}:
-      Screen{True{}, None{}}
+      Screen{True{}, None{}, None{}, None{}}
     case Mode.Fast{}:
-      Screen{True{}, Bounds.of_laters(build, caves, laters)}
+      Screen{True{}, Bounds.of_laters(build, caves, laters), None{}, None{}}
+    case Mode.Fastest{}:
+      +filters = Bounds.of_laters(build, caves, laters)
+      +early = Bounds.early_of(filters, DraftLimits.farthest(build, Bool.to_u32(caves)))
+      Screen{True{}, filters, early, early}
 
 def with_mode(+search: Search, +mode: Mode.Mode) -> Search:
   match search:

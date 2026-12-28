@@ -201,7 +201,7 @@ def kk_flag(m: Maybe<&2, String>) -> Result<&1, &1, U32 & String, Bool>:
 def mode_named(found: Maybe<&2, Mode.Mode>, +text: String) -> Result<&1, &1, U32 & String, Mode.Mode>:
   match found:
     case None{}:
-      Fail{(2, "--mode must be lossless or fast, got \"" ++ text ++ "\"")}
+      Fail{(2, "--mode must be lossless, fast or fastest, got \"" ++ text ++ "\"")}
     case Some{+mode}:
       Done{mode}
 

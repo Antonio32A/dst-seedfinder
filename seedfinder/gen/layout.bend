@@ -14,12 +14,13 @@ import ../worldsim/voronoi/polygon.bend as VoronoiPolygon
 # A KamadaKawaiPass: the graph's n vertices and its arcs; vertices `first`.. are new (the constant minstd table
 # places them), vertices 0..first-1 start at `prior`; `left` runs follow the first. `voronoi` is what the native
 # engine needs for the pass's BuildVoronoi (VoronoiPass): the platform, the world size, whether it is the last pass,
-# and the sites without their positions.
+# and the sites without their positions; a pass that stops early (gen/job.bend's JDrafting) has none.
 type Layout is Data:
   Layout{first: U32, n: U32, arcs: List<&2, LayoutHops.Arc>, left: U32, prior: List<&2, LayoutSpace.Vec>, voronoi: Voronoi}
 
 type Voronoi is Data:
   Voronoi{windows: Bool, world: U32, last: Bool, sites: List<&2, VoronoiPolygon.SiteIn>}
+  Unbuilt{}
 
 def placed(ps: List<&2, LayoutSpace.Vec>, +v: U32, ws: Array<U32>) -> Array<U32>:
   match ps:
@@ -45,27 +46,32 @@ def local(+l: Layout) -> List<&2, LayoutSpace.Vec>:
       positions_of(KK.advance(fuel, KK.pass_job(placed(prior, 0, LayoutSpace.new_workspace()), first, n, arcs, left)))
 
 # A pass prepared for its engine by the thread that reached it: the native KK's input words with the native Voronoi's
-# plan, or the Layout for kk.bend.
+# plan, or without a Voronoi, or the Layout for kk.bend.
 type Ready is Type:
   Native{words: Array<U32>, plan: Array<U32>}
+  Bare{words: Array<U32>}
   Local{layout: Layout}
 
-# A pass's answer: the native Voronoi's output words (NativeVoronoi.answer), or kk.bend's positions.
+# A pass's answer: the native Voronoi's output words (NativeVoronoi.answer), the native KK's (NativeKK.vecs), or
+# kk.bend's positions.
 type Answer is Type:
   Answered{words: Array<U32>}
+  Bared{words: Array<U32>}
   Positioned{ps: List<&2, LayoutSpace.Vec>}
 
-def plan_of(+v: Voronoi) -> Array<U32>:
+def native_ready(+v: Voronoi, words: Array<U32>) -> Ready:
   match v:
     case Voronoi{+windows, +world, +last, +sites}:
-      NativeVoronoi.plan(windows, world, last, sites)
+      Native{words, NativeVoronoi.plan(windows, world, last, sites)}
+    case Unbuilt{}:
+      Bare{words}
 
 def ready(+native: Bool, +l: Layout) -> Ready:
   match native:
     case True{}:
       match l:
         case Layout{+first, +n, +arcs, +left, +prior, +voronoi}:
-          Native{NativeKK.words(first, n, arcs, left, prior), plan_of(voronoi)}
+          native_ready(voronoi, NativeKK.words(first, n, arcs, left, prior))
     case False{}:
       Local{l}
 
@@ -77,5 +83,9 @@ def answer(r: Ready) -> IO(Answer):
       do IO<Answer>:
         built : Array<U32> <- NativeKK.native_layout(ws, plan)
         return Answered{built}
+    case Bare{ws}:
+      do IO<Answer>:
+        laid : Array<U32> <- NativeKK.native_kk(ws)
+        return Bared{laid}
     case Local{+l}:
       IO.pure(Answer, Positioned{local(l)})

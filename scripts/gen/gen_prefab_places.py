@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import blob  # noqa: E402
 import ids  # noqa: E402
 
-FOREST, CAVES = 1, 2
+FOREST, CAVES, LATE = 1, 2, 4
 KIND_ROOM, KIND_ROOM_CENTRE, KIND_LAYOUT, KIND_LAYOUT_CENTRE, KIND_ITEM, KIND_MAZE = range(6)
 LABYRINTH = blob.NONE
 CENTRE_POSITION = 1
@@ -179,6 +179,23 @@ class Places:
             pass
 
 
+def task_rooms(task):
+    return [task["background_room"], *(choice["key"] for choice in task["room_choices"])]
+
+
+def keys_of(kinds, indices):
+    return {(kind, index) for kind in kinds for index in indices}
+
+
+def late_keys(story):
+    """The rooms and layouts of the tasks the story adds only after KK pass 1 (Story:AddRegionsToMainland)."""
+    tasks = [task for task in story["tasks"] if task.get("region_id")]
+    names = {task["id"] for task in tasks}
+    rooms = {ids.room_index(room) for task in tasks for room in task_rooms(task)}
+    layouts = {ids.layout_index(piece["name"]) for piece in story["taskset"]["set_pieces"] if names & set(piece["tasks"])}
+    return keys_of((KIND_ROOM, KIND_ROOM_CENTRE), rooms) | keys_of((KIND_LAYOUT, KIND_LAYOUT_CENTRE), layouts)
+
+
 def bunch_prefabs():
     found = set()
     for bunch in blob.sidecar("ocean.json")["bunches"]:
@@ -237,7 +254,7 @@ def cave_places(post):
     return places
 
 
-def row_of(prefab, shards):
+def row_of(prefab, shards, late):
     flags, merged = 0, {}
     for places, flag in shards:
         held = places.sources.get(prefab, {})
@@ -246,6 +263,7 @@ def row_of(prefab, shards):
             merged[key] = max(merged.get(key, 0), reach)
     if flags == FOREST | CAVES:
         return [flags]
+    flags |= LATE if late & merged.keys() else 0
     groups = {}
     for (kind, key), reach in merged.items():
         groups.setdefault((kind, math.ceil(reach * REACH_SCALE)), []).append(key)
@@ -257,11 +275,13 @@ def main():
     prefabs = [prefab["id"] for prefab in blob.catalog("forest")["prefabs"]]
     vocabulary = prefabs + [p["id"] for p in blob.catalog("caves")["prefabs"] if p["id"] not in set(prefabs)]
     post = blob.sidecar("ocean_post.json")
+    late = late_keys(blob.sidecar("story.json"))
     shards = ((forest_places(post), FOREST), (cave_places(post), CAVES))
     m = blob.Module("prefab_places", "scripts/gen/gen_prefab_places.py",
                     "Where a world can put each vocabulary prefab, relative to its rooms.")
     m.const("anywhere_forest", FOREST)
     m.const("anywhere_caves", CAVES)
+    m.const("late_forest", LATE)
     m.comment("Source kinds: a room (data/rooms.bend row) or a layout (data/layouts.bend row) whose prefab is within `reach`",
               "of the room's tiles, the same within `reach` of the room's site, a map tag item (its string id), and a maze",
               "(caves task row) within `reach` of its rooms' tiles or, for labyrinth_task, the Labyrinths' chests, of the box",
@@ -272,9 +292,9 @@ def main():
     m.const("labyrinth_task", LABYRINTH)
     m.comment("Reaches are in 1/reach_scale tiles.")
     m.const("reach_scale", REACH_SCALE)
-    m.table("places", [row_of(prefab, shards) for prefab in vocabulary],
-            "Row vocabulary id: the shards on which the prefab can be anywhere (anywhere_ bits), then groups of sources: "
-            "kind, reach, n, n keys.")
+    m.table("places", [row_of(prefab, shards, late) for prefab in vocabulary],
+            "Row vocabulary id: the shards on which the prefab can be anywhere (anywhere_ bits) and whether the forest's "
+            "late rooms can hold it (late_forest), then groups of sources: kind, reach, n, n keys.")
     m.emit()
 
 

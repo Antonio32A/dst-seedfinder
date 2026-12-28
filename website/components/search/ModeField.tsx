@@ -17,7 +17,7 @@ export default function ModeField({ mode, onChange }: ModeFieldProps) {
                         value={mode}
                         onChange={onChange}
                 />
-                <p className="hint">Fast finds seeds up to about twice as fast, but skips some, so it can miss matches.</p>
+                <p className="hint">Fast and Fastest find matches sooner when distances are short, but skip seeds, so they miss some, Fastest the most.</p>
             </div>
     );
 }

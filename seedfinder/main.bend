@@ -23,11 +23,12 @@ import ./native/f64.bend as NativeF64
 #     set pieces of seeds FROM..TO, one JSON line each
 #   seedfinder world find [FROM [TO]] [--start-seed S] [--limit N] [--time-limit SECONDS] [--json] [--config filters.json]
 #                         [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--worlds DIR] [--kk native|bend]
-#                         [--mode lossless|fast] [--verbose-timings]
+#                         [--mode lossless|fast|fastest] [--verbose-timings]
 #     parallel scan from S (or FROM, default 0) up to TO or once around the 2^32 seeds, stopping at N hits
 #     (1..100, default 100) or when the time limit is up (docs/config.md section 8); parts B-E are
 #     decided on worlds generated in memory (or on DIR/<seed>.dstw dumps with --worlds); --mode fast drops a seed when
-#     its first room positions rule every filter out, so it misses some matches; --verbose-timings times each option (slower)
+#     its first room positions rule every filter out, and --mode fastest also when they are likely to, so they miss some
+#     matches; --verbose-timings times each option (slower)
 #   seedfinder world show FROM [TO] [--config filters.json] [--shard forest|caves] [--build NUMBER]
 #     level table of seeds FROM..TO, one JSON line each (the config is only validated)
 #   seedfinder world odds FROM [TO] [--config filters.json] [--shard forest|caves] [--build NUMBER]
@@ -116,7 +117,7 @@ def gen(+args: List<&2, String>) -> IO(Unit):
     gen_on(args, shard)
 
 def usage() -> IO(Unit):
-  IO.die(Unit, 2, "usage: seedfinder setpiece find [FROM] [TO] [Name[:min[:max]] ...] [--shard forest|caves] [--build NUMBER] | seedfinder setpiece show FROM [TO] [--shard forest|caves] [--build NUMBER] | seedfinder world find [FROM [TO]] [--start-seed S] [--limit N] [--time-limit SECONDS] [--json] [--config filters.json] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--worlds DIR] [--kk native|bend] [--mode lossless|fast] | seedfinder world show FROM [TO] [--config filters.json] [--shard forest|caves] [--build NUMBER] | seedfinder world odds FROM [TO] [--config filters.json] [--shard forest|caves] [--build NUMBER] | seedfinder world prefilter --config filters.json [--loss PERCENT] [--samples WORLDS] [--mode MODE] | seedfinder world dump SEED [TO] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--kk native|bend] -o PATH | seedfinder gen SEED [TO] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--times] [--kk native|bend] [--dump BITS] [--draws N]")
+  IO.die(Unit, 2, "usage: seedfinder setpiece find [FROM] [TO] [Name[:min[:max]] ...] [--shard forest|caves] [--build NUMBER] | seedfinder setpiece show FROM [TO] [--shard forest|caves] [--build NUMBER] | seedfinder world find [FROM [TO]] [--start-seed S] [--limit N] [--time-limit SECONDS] [--json] [--config filters.json] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--worlds DIR] [--kk native|bend] [--mode lossless|fast|fastest] | seedfinder world show FROM [TO] [--config filters.json] [--shard forest|caves] [--build NUMBER] | seedfinder world odds FROM [TO] [--config filters.json] [--shard forest|caves] [--build NUMBER] | seedfinder world prefilter --config filters.json [--loss PERCENT] [--samples WORLDS] [--mode MODE] | seedfinder world dump SEED [TO] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--kk native|bend] -o PATH | seedfinder gen SEED [TO] [--platform windows|linux] [--shard forest|caves] [--build NUMBER] [--times] [--kk native|bend] [--dump BITS] [--draws N]")
 
 def trace_moved() -> IO(Unit):
   IO.die(Unit, 2, "seedfinder: trace is in the debug binary: seedfinder_trace trace SEED --stage NAME [--platform windows|linux] [--build NUMBER] [--input FILE] (scripts/build.sh trace)")

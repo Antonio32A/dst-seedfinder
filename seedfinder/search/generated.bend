@@ -11,9 +11,14 @@ import ./order.bend as SearchOrder
 import ./screen.bend as SearchScreen
 import ./bins.bend as SearchBins
 import ./speed.bend as Speed
+import ./trial.bend as SearchTrial
 import ./timings.bend as Timings
 import ../filters/evaluate.bend as Evaluate
+import ../data/draft_limits.bend as DraftLimits
 import ../filters/bounds.bend as Bounds
+import ../gen/generate.bend as Generate
+import ../gen/graph.bend as GenGraph
+import ../storygen/graph.bend as StoryGraph
 import ../filters/rules.bend as Rules
 import ../data/builds.bend as Builds
 
@@ -33,7 +38,9 @@ import ../data/builds.bend as Builds
 # seed as a miss already when an attempt reaches JGround, passes the required prefab check as it stands (the
 # attempt is then the world: later steps only add entities) and fails an early job of every filter (whose inputs
 # are final then); every other seed goes on as before. A fast search (--mode fast) also drops a seed as skipped when an
-# attempt reaches JTiles and no filter can match its room positions (search/screen.bend).
+# attempt reaches JTiles and no filter can match its room positions (search/screen.bend). A fastest one (--mode fastest)
+# also checks every attempt at JFirst, by its story, and at JDraft, by its positions after the first runs of KK pass 1,
+# each only if that pays for the config (search/trial.bend).
 
 # A slot: free, a seed with a CPU stage to run, waiting for its KK pass, with its pass's answer back, one of the
 # oldest seeds rushed this round (after its pass's answer when `back`), asking for a pass prepared for its engine (after
@@ -434,15 +441,31 @@ def is_ground(+at: GenJob.Where) -> Bool:
     case GenJob.Where{+stage, _}:
       U32.is_eq(stage, 13)
 
-def screen_filters(+screen: ShardSearch.Screen, +at: GenJob.Where) -> Maybe<&2, List<&2, List<&2, Bounds.Bound>>>:
-  match screen at:
-    case ShardSearch.Screen{_, +filters} GenJob.Where{+stage, _}:
-      Bool.pick(Maybe<&2, List<&2, List<&2, Bounds.Bound>>>, U32.is_eq(stage, 4), filters, None{})
+# The job that goes on from JFirst: KK pass 1 in two parts when a fastest search looks at the draft.
+def first_kept(job: GenJob.Job, +drafts: Maybe<&2, List<&2, List<&2, Bounds.Bound>>>, +runs: U32) -> GenJob.Job:
+  match drafts:
+    case Some{_}:
+      GenJob.drafting(job, runs)
+    case None{}:
+      job
 
-# The job, and whether the fast search drops its seed: it has just reached JTiles and no filter can match its attempt.
-def screened(+build: Builds.Build, +filters: Maybe<&2, List<&2, List<&2, Bounds.Bound>>>, job: GenJob.Job) -> GenJob.Job & Bool:
-  match filters job:
-    case Some{+bounds} GenJob.JTiles{+c, +a, +s, +k, +size, +sites, +ahead}:
+def told(+build: Builds.Build, +stories: Maybe<&2, List<&2, List<&2, Bounds.Bound>>>, +caves: Bool, +s: StoryGraph.St, +k: GenGraph.Klei) -> Bool:
+  match stories:
+    case Some{+bounds}:
+      SearchScreen.story_possible(build, bounds, caves, s, k)
+    case None{}:
+      True{}
+
+# The job, and whether a fast search drops its seed: no filter can match its attempt, which has just reached JTiles, or, in
+# a fastest search, JFirst or JDraft.
+def screened(+build: Builds.Build, +screen: ShardSearch.Screen, job: GenJob.Job) -> GenJob.Job & Bool:
+  match screen job:
+    case ShardSearch.Screen{_, _, +stories, +drafts} GenJob.JFirst{+c, +a, +s, +k}:
+      +caves = Generate.is_caves(c)
+      (first_kept(GenJob.JFirst{c, a, s, k}, drafts, DraftLimits.runs(build, Bool.to_u32(caves))), Bool.not(told(build, stories, caves, s, k)))
+    case ShardSearch.Screen{_, _, _, Some{+bounds}} GenJob.JDraft{+c, +a, +s, +k, +runs, +positions}:
+      (GenJob.redrafted(GenJob.JDraft{c, a, s, k, runs, positions}), Bool.not(SearchScreen.draft_possible(build, bounds, Generate.is_caves(c), s, k, positions)))
+    case ShardSearch.Screen{_, Some{+bounds}, _, _} GenJob.JTiles{+c, +a, +s, +k, +size, +sites, +ahead}:
       (GenJob.JTiles{c, a, s, k, size, sites, ahead}, Bool.not(SearchScreen.possible(build, bounds, c, s, k, size, sites, ahead)))
     case _ other:
       (other, False{})
@@ -459,7 +482,7 @@ def parked_unless(+build: Builds.Build, got: GenJob.Job & Bool, +at: GenJob.Wher
 # JGround, or decided when the fast search drops it.
 def parked(+build: Builds.Build, got: GenJob.Job & GenJob.Where, +config: ShardSearch.Search, +native: Bool, +timed: Bool, +seed: U32) -> Slot:
   (job, +at) = got
-  parked_unless(build, screened(build, screen_filters(ShardSearch.screen(config), at), job), at, config, native, timed, seed)
+  parked_unless(build, screened(build, ShardSearch.screen(config), job), at, config, native, timed, seed)
 
 def moved_at(+build: Builds.Build, settled: Bool, job: GenJob.Job) -> GenJob.Job:
   match settled:
@@ -494,7 +517,7 @@ def rush_unless(+build: Builds.Build, got: GenJob.Job & Bool, +at: GenJob.Where,
 # JGround decided it (or left it to the timed checks).
 def rush_moved(+build: Builds.Build, got: GenJob.Job & GenJob.Where, +config: ShardSearch.Search, +timed: Bool, +seed: U32) -> Slot:
   (job, +at) = got
-  rush_unless(build, screened(build, screen_filters(ShardSearch.screen(config), at), job), at, config, timed, seed)
+  rush_unless(build, screened(build, ShardSearch.screen(config), job), at, config, timed, seed)
 
 def rushed(+build: Builds.Build, budget: Nat, slot: Slot, +config: ShardSearch.Search, +native: Bool, +timed: Bool) -> Slot:
   match budget slot:
@@ -1448,5 +1471,5 @@ def run(+build: Builds.Build, +q: Args.Query, +config: ShardSearch.Search) -> IO
         +started_ms : Nat <- IO.now()
         +slots : U32 = slots_for(threads)
         +laid : Chan(Note) <- Chan.new(Note, (slots + 2 : U32))
-        +ctx : Ctx = Ctx{start, total, limit, time_ms, json, ShardSearch.with_mode(config, mode), started_ms, slots, native, laid, timings}
+        +ctx : Ctx = Ctx{start, total, limit, time_ms, json, SearchTrial.tried(ShardSearch.with_mode(config, mode)), started_ms, slots, native, laid, timings}
         rounds(build, round_limit(), started(ctx), ctx)

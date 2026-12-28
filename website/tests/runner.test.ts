@@ -286,8 +286,10 @@ describe("the mode of a cloud search", () => {
 
     it.each([
         ["fast", "no mode", {}],
-        ["fast", "another mode", { "X-Mode": "lossless" }],
-        ["lossless", "another mode", { "X-Mode": "fast" }]
+        ["fast", "another mode", { "X-Finder-Mode": "lossless" }],
+        ["lossless", "another mode", { "X-Finder-Mode": "fast" }],
+        ["fastest", "a mode its finder wasn't asked for", { "X-Mode": "fastest" }],
+        ["fastest", "another mode", { "X-Finder-Mode": "fast" }]
     ] as const)("fails a %s search on a runner with %s, for free", async (mode, _, headers) => {
         const search = await startSearch(session, { mode });
         const refused = await fetchConfig(search, headers);
@@ -305,12 +307,12 @@ describe("the mode of a cloud search", () => {
             result: null,
             error: "The search machine can't run this search mode yet. Your credits were refunded."
         });
-        await expectRefused(await fetchConfig(search, { "X-Mode": mode }), 410);
+        await expectRefused(await fetchConfig(search, { "X-Finder-Mode": mode }), 410);
     });
 
     it.each([
         ["a runner from before search modes", {}],
-        ["one that names the mode", { "X-Mode": "lossless" }]
+        ["one that names the mode", { "X-Finder-Mode": "lossless" }]
     ])("runs a lossless search on %s", async (_, headers) => {
         const search = await startSearch(session);
         expect(issuedEnvs(search.id).map(({ JOB_MODE }) => JOB_MODE)).toEqual(["lossless"]);
@@ -328,7 +330,7 @@ describe("the mode of a cloud search", () => {
     ])("keeps a fast search's skipped seeds, %s", async (_, done, exit) => {
         const search = await startSearch(session, { mode: "fast" });
         expect(issuedEnvs(search.id).map(({ JOB_MODE }) => JOB_MODE)).toEqual(["fast"]);
-        const response = await fetchConfig(search, { "X-Mode": "fast" });
+        const response = await fetchConfig(search, { "X-Finder-Mode": "fast" });
         expect(response.status).toBe(200);
         await response.body?.cancel();
         const output = "search: scanned 64, levels 128, worlds 9, generating 2, hits 0\n"

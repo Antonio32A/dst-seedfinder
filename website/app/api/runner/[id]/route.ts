@@ -21,7 +21,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const { id } = await params;
     const refused = await refusal(request, id);
     if (refused !== null) return refused;
-    return jobRoomStub(env, id).runnerConfig(request.headers.get("Authorization"), request.headers.get("X-Mode"));
+    return jobRoomStub(env, id).runnerConfig(request.headers.get("Authorization"), request.headers.get("X-Finder-Mode"));
 }
 
 export function HEAD() {

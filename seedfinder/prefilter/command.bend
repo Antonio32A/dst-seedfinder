@@ -149,6 +149,6 @@ def run(+args: List<&2, String>) -> IO(Unit):
     +mode : Mode.Mode <- IO.pass(Mode.Mode, Args.mode_flag(Args.flag_value(args, "--mode")))
     loaded : Result<&1, &1, U32 & String, ConfigFile.Loaded> <- ConfigFile.load_config(Args.flag_value(args, "--config"), shard, build)
     +config : ConfigFile.Loaded <- IO.pass(ConfigFile.Loaded, loaded)
-    +subject : Draw.Subject = Draw.Subject{config, mode}
+    +subject : Draw.Subject = Draw.subject_of(config, mode)
     +goal : Plan.Goal <- IO.pass(Plan.Goal, goal_of(args, Draw.search_of(subject)))
     step(Args.word(given, 0n), subject, goal, Lines.numbers(List.drop(&2, String, given, 1n)), args)

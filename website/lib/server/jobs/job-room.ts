@@ -259,8 +259,8 @@ export class JobRoom extends DurableObject<Cloudflare.Env> {
     }
 
     /**
-     * `GET /api/runner/<id>`. The first call starts the billed search. `modeHeader` is the mode the runner will search
-     * in; one from before search modes sends none and always runs a lossless search.
+     * `GET /api/runner/<id>`. The first call starts the billed search. `modeHeader` is the mode the runner's finder can
+     * search in; a runner that never asked its finder sends none, and only runs lossless searches.
      */
     async runnerConfig(authorization: string | null, modeHeader: string | null): Promise<Response> {
         const refusal = await this.refuseRunner(authorization, RUNNER_GET_STATUSES);

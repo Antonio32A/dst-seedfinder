@@ -10,6 +10,7 @@ import ../filters/config.bend as Config
 import ../filters/cave_config.bend as CaveConfig
 import ../filters/mode.bend as Mode
 import ../filters/shard_search.bend as ShardSearch
+import ../search/trial.bend as SearchTrial
 import ../cli/config_file.bend as ConfigFile
 import ../cli/args.bend as Args
 import ../data/builds.bend as Builds
@@ -26,9 +27,9 @@ type Chunk is Data:
 type Found is Data:
   Found{seed: U32, atoms: Atoms.Atoms}
 
-# The search to speed up: its config and its mode.
+# The search to speed up: its config, its mode and both compiled, as `world find` compiles them.
 type Subject is Data:
-  Subject{loaded: ConfigFile.Loaded, mode: Mode.Mode}
+  Subject{loaded: ConfigFile.Loaded, mode: Mode.Mode, search: ShardSearch.Search}
 
 def of_loaded(+loaded: ConfigFile.Loaded) -> ShardSearch.Search:
   match loaded:
@@ -37,10 +38,13 @@ def of_loaded(+loaded: ConfigFile.Loaded) -> ShardSearch.Search:
     case ConfigFile.Caves{+config}:
       ShardSearch.of_caves(config)
 
+def subject_of(+loaded: ConfigFile.Loaded, +mode: Mode.Mode) -> Subject:
+  Subject{loaded, mode, SearchTrial.tried(ShardSearch.with_mode(of_loaded(loaded), mode))}
+
 def search_of(+subject: Subject) -> ShardSearch.Search:
   match subject:
-    case Subject{+loaded, +mode}:
-      ShardSearch.with_mode(of_loaded(loaded), mode)
+    case Subject{_, _, +search}:
+      search
 
 # A config whose world rules are loosened to a step of the ladder.
 def loosened(+loaded: ConfigFile.Loaded, +step: U32) -> ConfigFile.Loaded:
@@ -50,10 +54,12 @@ def loosened(+loaded: ConfigFile.Loaded, +step: U32) -> ConfigFile.Loaded:
     case ConfigFile.Caves{CaveConfig.Config{+windows, +build, +level, +laters, +names}}:
       ConfigFile.Caves{CaveConfig.Config{windows, build, level, Relax.all_loosened(Relax.sixteenths(step), laters), names}}
 
+# The search with its world rules loosened to a step of the ladder. It drops attempts by the looks of the config as
+# written, which its own bounds could turn on or off.
 def loose_search(+subject: Subject, +step: U32) -> ShardSearch.Search:
   match subject:
-    case Subject{+loaded, +mode}:
-      search_of(Subject{loosened(loaded, step), mode})
+    case Subject{+loaded, +mode, +search}:
+      SearchTrial.with_looks_of(ShardSearch.with_mode(of_loaded(loosened(loaded, step)), mode), search)
 
 def scan_of(+search: ShardSearch.Search, +cut: Cut.Cut, +from: U32, +to: U32) -> Scan:
   Scan{ShardSearch.build(search), ShardSearch.caves(search), ShardSearch.level(search), cut, from, to}

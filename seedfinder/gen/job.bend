@@ -26,6 +26,7 @@ import ../filters/dump.bend as FilterDump
 import ./graph.bend as GenGraph
 import ./generate.bend as Generate
 import ./layout.bend as GenLayout
+import ../native/kk.bend as NativeKK
 import ../native/voronoi.bend as NativeVoronoi
 import ./cave_custom.bend as CaveCustom
 import ./cave_maze.bend as CaveMaze
@@ -74,9 +75,15 @@ type Outcome is Data:
 # with the entities so far. 13 JGround: after ConvertGround, ReplaceSingleNonLandTiles and a passed DetectDisconnect (the
 # tile map final, every layout and maze placed), Graph:PopulateVoronoi next. 12 JPost: after the land population, with
 # the savedata topology, the post-populate steps and the required prefab check next.
+# A search that checks its attempts early runs pass 1 in two parts (`drafting` at JFirst, `redrafted` at JDraft): 9
+# JDrafting: waiting for its first `runs` runs. 14 JDraft: their positions, to be checked. 15 JResumed: waiting for the
+# pass's other runs, which end where the whole pass does.
 type Job is Type:
   JStart{c: Generate.Seed, a: U32, rng: Pcg.Rng}
   JFirst{c: Generate.Seed, a: U32, s: StoryGraph.St, k: GenGraph.Klei}
+  JDrafting{c: Generate.Seed, a: U32, s: StoryGraph.St, k: GenGraph.Klei, runs: U32}
+  JDraft{c: Generate.Seed, a: U32, s: StoryGraph.St, k: GenGraph.Klei, runs: U32, positions: List<&2, LayoutSpace.Vec>}
+  JResumed{c: Generate.Seed, a: U32, s: StoryGraph.St, k: GenGraph.Klei, runs: U32, positions: List<&2, LayoutSpace.Vec>}
   JSecond{c: Generate.Seed, a: U32, s: StoryGraph.St, k: GenGraph.Klei, first: Generate.Pass}
   JCommit{c: Generate.Seed, a: U32, s: StoryGraph.St, k: GenGraph.Klei, second: Generate.Pass}
   JTiles{c: Generate.Seed, a: U32, s: StoryGraph.St, k: GenGraph.Klei, size: U32, sites: List<&2, VoronoiPolygon.SiteIn>, ahead: Maybe<&2, NativeVoronoi.Ahead>}
@@ -128,12 +135,37 @@ def started(+build: Builds.Build, crashed: Bool, +c: Generate.Seed, +a: U32, +rn
 def voronoi_of(+c: Generate.Seed, +last: Bool, +s: StoryGraph.St, +k: GenGraph.Klei, +before: List<&2, VoronoiPolygon.Poly>) -> GenLayout.Voronoi:
   GenLayout.Voronoi{Generate.windows_of(c), Generate.world_size(), last, Generate.unplaced_sites(s, k, before)}
 
+# A job at JFirst that will stop after the pass's first `runs` runs.
+def drafting(job: Job, +runs: U32) -> Job:
+  match job:
+    case JFirst{+c, +a, +s, +k}:
+      JDrafting{c, a, s, k, runs}
+    case other:
+      other
+
+# A job at JDraft on its way to the pass's end.
+def redrafted(job: Job) -> Job:
+  match job:
+    case JDraft{+c, +a, +s, +k, +runs, +positions}:
+      JResumed{c, a, s, k, runs, positions}
+    case other:
+      other
+
+def resumed_layout(+c: Generate.Seed, +s: StoryGraph.St, +k: GenGraph.Klei, +runs: U32, +positions: List<&2, LayoutSpace.Vec>) -> GenLayout.Layout:
+  GenLayout.Layout{GenGraph.count_of(k), GenGraph.count_of(k), GenGraph.arcs(k), (Generate.first_runs() - runs - 1 : U32), positions, voronoi_of(c, Generate.is_caves(c), s, k, Nil{})}
+
 # The KK pass the job waits for, if any (the caves' first pass is their last, the forest's second).
 def layout(job: Job) -> Job & Maybe<&2, GenLayout.Layout>:
   match job:
     case JFirst{+c, +a, +s, +k}:
       +voronoi = voronoi_of(c, Generate.is_caves(c), s, k, Nil{})
       (JFirst{c, a, s, k}, Some{GenLayout.Layout{0, GenGraph.count_of(k), GenGraph.arcs(k), (Generate.first_runs() - 1 : U32), Nil{}, voronoi}})
+    case JDrafting{+c, +a, +s, +k, +runs}:
+      (JDrafting{c, a, s, k, runs}, Some{GenLayout.Layout{0, GenGraph.count_of(k), GenGraph.arcs(k), (runs - 1 : U32), Nil{}, GenLayout.Unbuilt{}}})
+    case JDraft{+c, +a, +s, +k, +runs, +positions}:
+      (JDraft{c, a, s, k, runs, positions}, Some{resumed_layout(c, s, k, runs, positions)})
+    case JResumed{+c, +a, +s, +k, +runs, +positions}:
+      (JResumed{c, a, s, k, runs, positions}, Some{resumed_layout(c, s, k, runs, positions)})
     case JSecond{+c, +a, +s, +k, +first}:
       +prior = Generate.pass_positions(first)
       +voronoi = voronoi_of(c, True{}, s, k, Generate.pass_polys(first))
@@ -159,14 +191,31 @@ def passed(+c: Generate.Seed, +s: StoryGraph.St, +k: GenGraph.Klei, +before: Lis
   match answer:
     case GenLayout.Answered{ws}:
       Generate.pass_answered(s, k, before, NativeVoronoi.answer(ws))
+    case GenLayout.Bared{ws}:
+      Generate.pass_of(c, s, k, NativeKK.vecs(ws), before)
     case GenLayout.Positioned{+ps}:
       Generate.pass_of(c, s, k, ps, before)
+
+def drafted(answer: GenLayout.Answer) -> List<&2, LayoutSpace.Vec>:
+  match answer:
+    case GenLayout.Bared{ws}:
+      NativeKK.vecs(ws)
+    case GenLayout.Positioned{+ps}:
+      ps
+    case GenLayout.Answered{_}:
+      Nil{}
 
 # The waiting job resumed with its pass's answer (VoronoiPass's BuildVoronoi, and after pass 1 the story up to pass 2);
 # any other job as it is.
 def laid(+build: Builds.Build, job: Job, answer: GenLayout.Answer) -> Job:
   match job:
     case JFirst{+c, +a, +s, +k}:
+      second_of(build, c, a, s, k, passed(c, s, k, Nil{}, answer))
+    case JDrafting{+c, +a, +s, +k, +runs}:
+      JDraft{c, a, s, k, runs, drafted(answer)}
+    case JDraft{+c, +a, +s, +k, _, _}:
+      second_of(build, c, a, s, k, passed(c, s, k, Nil{}, answer))
+    case JResumed{+c, +a, +s, +k, _, _}:
       second_of(build, c, a, s, k, passed(c, s, k, Nil{}, answer))
     case JSecond{+c, +a, +s, +k, +first}:
       JCommit{c, a, s, k, passed(c, s, k, Generate.pass_polys(first), answer)}
@@ -538,7 +587,7 @@ def early_taken(got: Job & Maybe<&1, Final>) -> Job:
   (job, found) = got
   ended_as(job, found)
 
-# One stage transition. JFirst and JSecond wait (see layout), JWorld and JDone stay as they are.
+# One stage transition. JFirst, JDrafting, JDraft, JResumed and JSecond wait (see layout), JWorld and JDone stay as they are.
 def step(+build: Builds.Build, job: Job) -> Job:
   match job:
     case JStart{+c, +a, +rng}:
@@ -607,6 +656,12 @@ def stage(job: Job) -> Job & Where:
       (JStart{c, a, rng}, Where{0, a})
     case JFirst{+c, +a, +s, +k}:
       (JFirst{c, a, s, k}, Where{1, a})
+    case JDrafting{+c, +a, +s, +k, +runs}:
+      (JDrafting{c, a, s, k, runs}, Where{9, a})
+    case JDraft{+c, +a, +s, +k, +runs, +positions}:
+      (JDraft{c, a, s, k, runs, positions}, Where{14, a})
+    case JResumed{+c, +a, +s, +k, +runs, +positions}:
+      (JResumed{c, a, s, k, runs, positions}, Where{15, a})
     case JSecond{+c, +a, +s, +k, +first}:
       (JSecond{c, a, s, k, first}, Where{2, a})
     case JCommit{+c, +a, +s, +k, +second}:

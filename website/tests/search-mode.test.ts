@@ -4,6 +4,7 @@ import { type Chunk, LocalScan } from "../lib/browser-search/local-scan";
 import { type LocalRun, type LocalSearchState, startLocalSearch, type WorkerMessage } from "../lib/browser-search/local-search";
 import { parseJobResult, type SearchHit, SEED_SPACE } from "../lib/jobs/job-result";
 import { parseOutputLine } from "../lib/jobs/runner-output";
+import { SEARCH_MODES, type SearchMode } from "../lib/jobs/search-mode";
 import { estimateSeeds, parseSeedsLine, roughCount, roughDuration, type SeedCounts } from "../lib/jobs/search-seeds";
 import type { SearchSpeeds } from "../lib/jobs/search-speed";
 
@@ -80,10 +81,11 @@ describe("the live rows about the seeds", () => {
         expect(rows.map(({ label }) => label)).toEqual(["Skipped", "Full search"]);
     });
 
-    it("add the estimate in both modes", () => {
-        const labelsOf = (mode: "lossless" | "fast") =>
+    it("add the estimate in every mode", () => {
+        const labelsOf = (mode: SearchMode) =>
             seedRows({ mode, skipped: 500, seeds, speeds: speedsOf(10_000) }).map(({ label }) => label);
         expect(labelsOf("fast")).toEqual(["Skipped", "Possible", "Full search"]);
+        expect(labelsOf("fastest")).toEqual(["Skipped", "Possible", "Full search"]);
         expect(labelsOf("lossless")).toEqual(["Possible", "Full search"]);
     });
 
@@ -171,7 +173,7 @@ describe("the mode of a browser search", () => {
         expect(last.search).toMatchObject({ scanned: 32, skipped: 3 });
     });
 
-    it.each(["lossless", "fast"])("is given to the finder: %s", async (mode) => {
+    it.each(SEARCH_MODES)("is given to the finder: %s", async (mode) => {
         const runSeedfinder = vi.fn(() => Promise.resolve({ code: 1, error: null, fs: null }));
         vi.doMock("../lib/browser-search/seedfinder-instance", () => ({ runSeedfinder }));
         vi.stubGlobal("onmessage", null);

@@ -85,10 +85,15 @@ describe("POST /api/jobs", () => {
             body: { ...SEARCH_REQUEST, mode: "sloppy" }
         });
         expect(response.status).toBe(400);
-        expect(await response.json()).toEqual({ error: '"mode" must be "lossless" or "fast"' });
+        expect(await response.json()).toEqual({ error: '"mode" must be "lossless" or "fast" or "fastest"' });
     });
 
-    it.each([[undefined, "lossless"], ["lossless", "lossless"], ["fast", "fast"]])("stores the mode %s as %s", async (mode, stored) => {
+    it.each([
+        [undefined, "lossless"],
+        ["lossless", "lossless"],
+        ["fast", "fast"],
+        ["fastest", "fastest"]
+    ])("stores the mode %s as %s", async (mode, stored) => {
         const { session } = await signIn();
         const response = await api("/api/jobs", { method: "POST", session, body: { ...SEARCH_REQUEST, mode } });
         expect(response.status).toBe(201);
