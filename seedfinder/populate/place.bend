@@ -162,7 +162,7 @@ def item_prefab(+i: PopulateLayout.Item) -> U32:
 
 def fixed_placed(got: Grid.Grid & Bool, +c: PopulateState.Ctx, +e: Entities.Ent, +rng: Pcg.Rng, +ents: List<&2, Entities.Ent>, +events: List<&2, PopulateState.Ev>) -> PopulateState.Land:
   (g, _) = got
-  PopulateState.added_in(c, PopulateState.Land{g, rng, ents, events}, e)
+  PopulateState.added_in(PopulateState.tracing_of(c), PopulateState.Land{g, rng, ents, events}, e)
 
 def fixed_on(land: Bool, g: Grid.Grid, +c: PopulateState.Ctx, +prefab: U32, +px: F64Repr.F64, +py: F64Repr.F64, +ix: U32, +iy: U32, rng: Pcg.Rng, +ents: List<&2, Entities.Ent>, +events: List<&2, PopulateState.Ev>) -> PopulateState.Land:
   match land:

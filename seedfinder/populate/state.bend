@@ -112,10 +112,10 @@ def entity_events(tracing: Bool, +e: Entities.Ent, +events: List<&2, Ev>) -> Lis
       events
 
 # `added`, with the EEntity event only when tracing (production skips the event list's copy of every entity).
-def added_in(+c: Ctx, l: Land, +e: Entities.Ent) -> Land:
+def added_in(tracing: Bool, l: Land, +e: Entities.Ent) -> Land:
   match l:
     case Land{g, _, +ents, +events}:
-      Land{g, Entities.rng_of(e), e <> ents, entity_events(tracing_of(c), e, events)}
+      Land{g, Entities.rng_of(e), e <> ents, entity_events(tracing, e, events)}
 
 # The land and its entity count.
 def counted(l: Land) -> Land & U32:

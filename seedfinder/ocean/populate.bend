@@ -166,7 +166,7 @@ def water_points(+build: Builds.Build, g: Grid.Grid, +width: U32, +height: U32, 
 # The distribute scan's constants: the room's tile, the math.random() < distributepercent threshold and
 # pickspawnprefab's items (data/distribute.bend ocean_picks units, in its order).
 type Dist is Data:
-  Dist{tile: U32, threshold: U32, units: List<&2, U32>}
+  Dist{tile: U32, threshold: U32, items: PopulateCounts.Prepared}
 
 def jittered(+c: OceanState.Ctx, +e: Entities.Ent, g: Grid.Grid, ids: Grid.Grid, +ents: List<&2, OceanEnts.Ent>, +topo: U32, +events: List<&2, OceanState.Ev>) -> OceanState.Sea:
   match e:
@@ -194,14 +194,14 @@ def below(+build: Builds.Build, yes: Bool, g: Grid.Grid, +c: OceanState.Ctx, +d:
       OceanState.Sea{g, ids, rng, ents, topo, events}
     case True{}:
       match d:
-        case Dist{_, _, +units}:
-          picked(PopulateCounts.pick_units(build, units, rng), g, c, x, y, ids, ents, topo, events)
+        case Dist{_, _, +items}:
+          picked(PopulateCounts.pick_prepared(items, rng), g, c, x, y, ids, ents, topo, events)
 
 def drawn(+build: Builds.Build, got: U32 & Pcg.Rng, g: Grid.Grid, +c: OceanState.Ctx, +d: Dist, +x: U32, +y: U32, ids: Grid.Grid, +ents: List<&2, OceanEnts.Ent>, +topo: U32, +events: List<&2, OceanState.Ev>) -> OceanState.Sea:
   (+r, rng) = got
   match d:
-    case Dist{+tile, +threshold, +units}:
-      below(build, (r < threshold : U32), g, c, Dist{tile, threshold, units}, x, y, ids, rng, ents, topo, events)
+    case Dist{+tile, +threshold, +items}:
+      below(build, (r < threshold : U32), g, c, Dist{tile, threshold, items}, x, y, ids, rng, ents, topo, events)
 
 def lo_after(cand: Bool, +lo: U32) -> U32:
   match cand:
@@ -277,8 +277,8 @@ def dist_cells(+build: Builds.Build, g: Grid.Grid, ids: Grid.Grid, +hi: U32, +lo
       match sc:
         case Scan{+y, +at, +left, _}:
           match d:
-            case Dist{+tile, +threshold, +units}:
-              sought(build, seek_cols(U32.to_nat(left), False{}, cells[at], at, hi, lo, tile, threshold), w, h, ids, ents, topo, events, c, Dist{tile, threshold, units}, y, win)
+            case Dist{+tile, +threshold, +items}:
+              sought(build, seek_cols(U32.to_nat(left), False{}, cells[at], at, hi, lo, tile, threshold), w, h, ids, ents, topo, events, c, Dist{tile, threshold, items}, y, win)
 
 def dist_step(+build: Builds.Build, s: OceanState.Sea, +sc: Scan, +c: OceanState.Ctx, +d: Dist, +win: DistWindow) -> OceanState.Sea & Scan:
   match s:
@@ -363,7 +363,7 @@ def water_type(+build: Builds.Build, +c: OceanState.Ctx, +room: U32, +i: U32, s:
   placed = pieces_if(build, Bool.not(List.is_empty(&2, OceanPlace.Spec, specs)), c, specs, tile, s)
   pointed = points_if(build, Rooms.has(build, room, Rooms.flag_countprefabs(build)), c, room, tile, placed)
   +on = Rooms.has(build, room, Rooms.flag_distribute_percent(build)) && Rooms.has(build, room, Rooms.flag_distributeprefabs(build))
-  distribute_if(build, on, c, Dist{tile, Rooms.distribute_threshold(build, room), picks_of(build, i)}, pointed)
+  distribute_if(build, on, c, Dist{tile, Rooms.distribute_threshold(build, room), PopulateCounts.prepared(PopulateCounts.weighted(build, picks_of(build, i)))}, pointed)
 
 def rooms_loop(+build: Builds.Build, rooms: List<&2, U32>, +c: OceanState.Ctx, +i: U32, s: OceanState.Sea) -> OceanState.Sea:
   match rooms:

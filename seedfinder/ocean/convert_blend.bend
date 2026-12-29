@@ -16,11 +16,11 @@ import ./convert_fills.bend as ConvertFills
 # Ocean_ConvertImpassibleToWater's do_blend: three WorldSim:GenerateBlendedMap calls (encode.cpp: each tile's level
 # as a float, a horizontal then a vertical pass of the float kernel, zero padding, sums in tap order) and the tile
 # choice per ocean or impassable tile. All sums are of non-negative terms from +0, so a zero term or a tap past the
-# map adds exactly nothing, and the passes can run tap by tap over whole rows. The levels compare as doubles:
-# (double)float is exact, the edge falloff is a multiple of 1/4, so every product is exact.
+# map adds exactly nothing. The levels compare as doubles: (double)float is exact, the edge falloff is a multiple of
+# 1/4, so every product is exact.
 #
 # The blend array holds, N = w * h cells each: the cm, g and el results, one map's source and pass buffer, then
-# the block planes, the kernel and a tile -> level table.
+# the block planes, the kernel, a tile -> level table and a zero cell.
 
 type Level is Data:
   Level{tile: U32, bits: U32}
@@ -115,149 +115,183 @@ def source_go(n: Nat, got: Array<U32> & Array<U32>, +i: U32, +base: U32, +lut: U
       (cells, o) = got
       source_go(p, source_cell(cells[i], o, (base + i : U32), lut), (i + 1 : U32), base, lut)
 
-def acc_got(got: Array<U32> & U32, +v: F32, +w: F32, +dst: U32) -> Array<U32>:
-  (a, +t) = got
-  a[dst] <- F32Ops.bits(F32Ops.add(F32Ops.from_bits(t), F32Ops.mul(w, v)))
+# The kernel, first tap first.
+type Taps is Data:
+  Taps{w0: F32, w1: F32, w2: F32, w3: F32, w4: F32, w5: F32, w6: F32, w7: F32, w8: F32, w9: F32, w10: F32, w11: F32, w12: F32, w13: F32, w14: F32}
 
-def tap_step(got: Array<U32> & U32, +dst: U32, +w: F32) -> Array<U32>:
+def weight(+c: U32) -> F32:
+  F32Ops.from_bits(Constants.blur_weight(c))
+
+def taps() -> Taps:
+  Taps{weight(0), weight(1), weight(2), weight(3), weight(4), weight(5), weight(6), weight(7), weight(8), weight(9), weight(10), weight(11), weight(12), weight(13), weight(14)}
+
+def added(got: Array<U32> & U32, +s: F32, +w: F32) -> Array<U32> & F32:
   (a, +v) = got
-  acc_got(a[dst], F32Ops.from_bits(v), w, dst)
+  (a, F32Ops.add(s, F32Ops.mul(w, F32Ops.from_bits(v))))
 
-# a[dst + j] += w * a[src + j] for j < n, in F32.
-def tap_run(n: Nat, a: Array<U32>, +src: U32, +dst: U32, +w: F32) -> Array<U32>:
+def tapped(got: Array<U32> & F32, +at: U32, +w: F32) -> Array<U32> & F32:
+  (a, +s) = got
+  added(a[at], s, w)
+
+def stored(got: Array<U32> & F32, +at: U32) -> Array<U32>:
+  (a, +s) = got
+  a[at] <- F32Ops.bits(s)
+
+# The kernel's sum over the cells at, at + step, ..
+def summed(a: Array<U32>, +t: Taps, +at: U32, +step: U32) -> Array<U32> & F32:
+  match t:
+    case Taps{+w0, +w1, +w2, +w3, +w4, +w5, +w6, +w7, +w8, +w9, +w10, +w11, +w12, +w13, +w14}:
+      s0 = tapped((a, 0.0), at, w0)
+      s1 = tapped(s0, (at + step : U32), w1)
+      s2 = tapped(s1, (at + 2 * step : U32), w2)
+      s3 = tapped(s2, (at + 3 * step : U32), w3)
+      s4 = tapped(s3, (at + 4 * step : U32), w4)
+      s5 = tapped(s4, (at + 5 * step : U32), w5)
+      s6 = tapped(s5, (at + 6 * step : U32), w6)
+      s7 = tapped(s6, (at + 7 * step : U32), w7)
+      s8 = tapped(s7, (at + 8 * step : U32), w8)
+      s9 = tapped(s8, (at + 9 * step : U32), w9)
+      s10 = tapped(s9, (at + 10 * step : U32), w10)
+      s11 = tapped(s10, (at + 11 * step : U32), w11)
+      s12 = tapped(s11, (at + 12 * step : U32), w12)
+      s13 = tapped(s12, (at + 13 * step : U32), w13)
+      tapped(s13, (at + 14 * step : U32), w14)
+
+def sum_run(n: Nat, a: Array<U32>, +t: Taps, +at: U32, +step: U32, +out: U32) -> Array<U32>:
   match n:
     case 0n:
       a
     case 1n+p:
-      tap_run(p, tap_step(a[src], dst, w), (src + 1 : U32), (dst + 1 : U32), w)
+      sum_run(p, stored(summed(a, t, at, step), out), t, (at + 1 : U32), step, (out + 1 : U32))
 
 def half() -> U32:
   (OceanConvertData.kernel_size() >> 1n : U32)
 
-def first_valid(+c: U32) -> U32:
-  Bool.pick(U32, (c < half() : U32), (half() - c : U32), 0)
-
-def end_valid(+c: U32, +size: U32) -> U32:
-  Bool.pick(U32, (c > half() : U32), (size + half() - c : U32), size)
-
-# One blur: map size, words per mask row, and the source, pass-buffer, result and kernel bases in the blend array.
+# One blur: map size, words per mask row, and the source, pass-buffer, result, kernel and zero cell bases in the
+# blend array.
 type Blur is Data:
-  Blur{w: U32, h: U32, ww: U32, src: U32, tmp: U32, out: U32, kernel: U32}
-
-def max_u32(+a: U32, +b: U32) -> U32:
-  Bool.pick(U32, (a < b : U32), b, a)
+  Blur{w: U32, h: U32, ww: U32, src: U32, tmp: U32, out: U32, kernel: U32, zero: U32}
 
 def min_u32(+a: U32, +b: U32) -> U32:
   Bool.pick(U32, (b < a : U32), b, a)
 
-def htap_weighted(got: Array<U32> & U32, +b: Blur, +y: U32, +x0: U32, +x1: U32, +c: U32) -> Array<U32>:
-  (o, +wb) = got
-  match b:
-    case Blur{+w, _, _, +src, +tmp, _, _}:
-      +lo = max_u32(x0, first_valid(c))
-      +hi = max_u32(lo, min_u32(x1, end_valid(c, w)))
-      +row = (y * w : U32)
-      tap_run(U32.to_nat((hi - lo : U32)), o, (src + row + lo + c - half() : U32), (tmp + row + lo : U32), F32Ops.from_bits(wb))
+def edge_weighted(got: Array<U32> & U32, +s: F32, +at: U32) -> Array<U32> & F32:
+  (a, +w) = got
+  added(a[at], s, F32Ops.from_bits(w))
 
-def htap_block(n: Nat, o: Array<U32>, +b: Blur, +y: U32, +x0: U32, +x1: U32, +c: U32) -> Array<U32>:
+# `summed` for a kernel reaching over the map's edge: its taps are places p, p + 1, .. of a line of `size` cells, and
+# one outside the line reads the zero cell.
+def edge_summed(n: Nat, got: Array<U32> & F32, +b: Blur, +c: U32, +p: U32, +size: U32, +at: U32, +step: U32) -> Array<U32> & F32:
   match n:
     case 0n:
-      o
-    case 1n+p:
+      got
+    case 1n+k:
+      (a, +s) = got
       match b:
-        case Blur{_, _, _, _, _, _, +kb}:
-          htap_block(p, htap_weighted(o[(kb + c : U32)], b, y, x0, x1, c), b, y, x0, x1, (c + 1 : U32))
+        case Blur{_, _, _, _, _, _, +kernel, +zero}:
+          +tap = Bool.pick(U32, (p < size : U32), at, zero)
+          edge_summed(k, edge_weighted(a[(kernel + c : U32)], s, tap), b, (c + 1 : U32), (p + 1 : U32), size, (at + step : U32), step)
 
-def vtap_weighted(got: Array<U32> & U32, +live: Bool, +b: Blur, +yy: U32, +y: U32, +x0: U32, +k: U32) -> Array<U32>:
-  (o, +wb) = got
-  match b:
-    case Blur{+w, _, _, _, +tmp, +out, _}:
-      +n = Bool.pick(U32, live, k, 0)
-      tap_run(U32.to_nat(n), o, (tmp + yy * w + x0 : U32), (out + y * w + x0 : U32), F32Ops.from_bits(wb))
-
-def vtap_block(n: Nat, o: Array<U32>, +b: Blur, +y: U32, +x0: U32, +k: U32, +r: U32) -> Array<U32>:
+# `sum_run` with the edge cells' sums; `across`: the cells follow each other on one line, else they start lines of their own.
+def edge_run(n: Nat, a: Array<U32>, +b: Blur, +across: Bool, +p: U32, +size: U32, +at: U32, +step: U32, +out: U32) -> Array<U32>:
   match n:
     case 0n:
-      o
-    case 1n+p:
-      match b:
-        case Blur{_, +h, _, _, _, _, +kb}:
-          +yy = (y + r - half() : U32)
-          vtap_block(p, vtap_weighted(o[(kb + r : U32)], (yy < h : U32), b, yy, y, x0, k), b, y, x0, k, (r + 1 : U32))
+      a
+    case 1n+k:
+      cell = edge_summed(U32.to_nat(OceanConvertData.kernel_size()), (a, 0.0), b, 0, p, size, at, step)
+      edge_run(k, stored(cell, out), b, across, (p + Bool.to_u32(across) : U32), size, (at + 1 : U32), step, (out + 1 : U32))
 
-def block_cells(+b: Blur, +j: U32) -> U32:
+def block_run(inside: Bool, a: Array<U32>, +t: Taps, +b: Blur, +across: Bool, +k: U32, +p: U32, +size: U32, +at: U32, +step: U32, +out: U32) -> Array<U32>:
+  match inside:
+    case True{}:
+      sum_run(U32.to_nat(k), a, t, at, step, out)
+    case False{}:
+      edge_run(U32.to_nat(k), a, b, across, p, size, at, step, out)
+
+# Whether the kernels around the cells from .. from + k - 1 stay within a line of `size` cells.
+def interior(+from: U32, +k: U32, +size: U32) -> Bool:
+  (from >= half() : U32) && ((from + k + half() : U32) <= size : U32)
+
+def block_cells(+w: U32, +j: U32) -> U32:
+  min_u32((w - j * 32 : U32), 32)
+
+def hblock(o: Array<U32>, +t: Taps, +b: Blur, +y: U32, +j: U32) -> Array<U32>:
   match b:
-    case Blur{+w, _, _, _, _, _, _}:
-      min_u32((w - j * 32 : U32), 32)
+    case Blur{+w, _, _, +src, +tmp, _, _, _}:
+      +x = (j * 32 : U32)
+      +k = block_cells(w, j)
+      +p = (x - half() : U32)
+      block_run(interior(x, k, w), o, t, b, True{}, k, p, w, (src + y * w + p : U32), 1, (tmp + y * w + x : U32))
 
-def hblock(o: Array<U32>, +b: Blur, +y: U32, +j: U32) -> Array<U32>:
-  htap_block(U32.to_nat(OceanConvertData.kernel_size()), o, b, y, (j * 32 : U32), (j * 32 + block_cells(b, j) : U32), 0)
-
-def vblock(o: Array<U32>, +b: Blur, +y: U32, +j: U32) -> Array<U32>:
-  vtap_block(U32.to_nat(OceanConvertData.kernel_size()), o, b, y, (j * 32 : U32), block_cells(b, j), 0)
+def vblock(o: Array<U32>, +t: Taps, +b: Blur, +y: U32, +j: U32) -> Array<U32>:
+  match b:
+    case Blur{+w, +h, _, _, +tmp, +out, _, _}:
+      +x = (j * 32 : U32)
+      +p = (y - half() : U32)
+      block_run(interior(y, 1, h), o, t, b, False{}, block_cells(w, j), p, h, (tmp + p * w + x : U32), w, (out + y * w + x : U32))
 
 def cblock(o: Array<U32>, +b: Blur, +y: U32, +j: U32) -> Array<U32>:
   match b:
-    case Blur{+w, _, _, _, +tmp, _, _}:
-      zero_go(U32.to_nat(block_cells(b, j)), o, (tmp + y * w + j * 32 : U32))
+    case Blur{+w, _, _, _, +tmp, _, _, _}:
+      zero_go(U32.to_nat(block_cells(w, j)), o, (tmp + y * w + j * 32 : U32))
 
 # kind 0: the horizontal pass of the block's cells, 1: the vertical pass, 2: clear the block's pass buffer.
-def block(+kind: U32, o: Array<U32>, +b: Blur, +y: U32, +j: U32) -> Array<U32>:
+def block(+kind: U32, o: Array<U32>, +t: Taps, +b: Blur, +y: U32, +j: U32) -> Array<U32>:
   match kind:
     case 0:
-      hblock(o, b, y, j)
+      hblock(o, t, b, y, j)
     case 1:
-      vblock(o, b, y, j)
+      vblock(o, t, b, y, j)
     case _:
       cblock(o, b, y, j)
 
-def block_if(hit: Bool, o: Array<U32>, +kind: U32, +b: Blur, +y: U32, +j: U32) -> Array<U32>:
+def block_if(hit: Bool, o: Array<U32>, +kind: U32, +t: Taps, +b: Blur, +y: U32, +j: U32) -> Array<U32>:
   match hit:
     case True{}:
-      block(kind, o, b, y, j)
+      block(kind, o, t, b, y, j)
     case False{}:
       o
 
-def block_read(got: Array<U32> & U32, +kind: U32, +b: Blur, +y: U32, +j: U32) -> Array<U32>:
+def block_read(got: Array<U32> & U32, +kind: U32, +t: Taps, +b: Blur, +y: U32, +j: U32) -> Array<U32>:
   (o, +m) = got
-  block_if(U32.is_ne(m, 0), o, kind, b, y, j)
+  block_if(U32.is_ne(m, 0), o, kind, t, b, y, j)
 
-def blocks_go(n: Nat, o: Array<U32>, +kind: U32, +b: Blur, +mask: U32, +y: U32, +j: U32) -> Array<U32>:
+def blocks_go(n: Nat, o: Array<U32>, +kind: U32, +t: Taps, +b: Blur, +mask: U32, +y: U32, +j: U32) -> Array<U32>:
   match n:
     case 0n:
       o
     case 1n+p:
       match b:
-        case Blur{_, _, +ww, _, _, _, _}:
+        case Blur{_, _, +ww, _, _, _, _, _}:
           +wrap = U32.is_eq((j + 1 : U32), ww)
-          done = block_read(o[(mask + y * ww + j : U32)], kind, b, y, j)
-          blocks_go(p, done, kind, b, mask, Bool.pick(U32, wrap, (y + 1 : U32), y), Bool.pick(U32, wrap, 0, (j + 1 : U32)))
+          done = block_read(o[(mask + y * ww + j : U32)], kind, t, b, y, j)
+          blocks_go(p, done, kind, t, b, mask, Bool.pick(U32, wrap, (y + 1 : U32), y), Bool.pick(U32, wrap, 0, (j + 1 : U32)))
 
 def fork_depth() -> Nat:
   5n
 
-def blocks_leaf(got: Array<U32> & Array<U32>, +kind: U32, +b: Blur, +mask: U32, +y: U32, +rows: U32) -> Array<U32>:
+def blocks_leaf(got: Array<U32> & Array<U32>, +kind: U32, +t: Taps, +b: Blur, +mask: U32, +y: U32, +rows: U32) -> Array<U32>:
   (o, other) = got
   match b:
-    case Blur{_, _, +ww, _, _, _, _}:
-      Array.join(U32, blocks_go(U32.to_nat((rows * ww : U32)), o, kind, b, mask, y, 0), other)
+    case Blur{_, _, +ww, _, _, _, _, _}:
+      Array.join(U32, blocks_go(U32.to_nat((rows * ww : U32)), o, kind, t, b, mask, y, 0), other)
 
 # The block op for every 32-cell block whose word in the mask plane at `mask` is nonzero, rows split over a balanced
 # fork tree sharing the blend array (each leaf writes only its own rows).
-def blocks_par(+d: Nat, got: Array<U32> & Array<U32>, +kind: U32, +b: Blur, +mask: U32, +y: U32, +rows: U32) -> Array<U32>:
+def blocks_par(+d: Nat, got: Array<U32> & Array<U32>, +kind: U32, +t: Taps, +b: Blur, +mask: U32, +y: U32, +rows: U32) -> Array<U32>:
   match d:
     case 0n:
-      blocks_leaf(got, kind, b, mask, y, rows)
+      blocks_leaf(got, kind, t, b, mask, y, rows)
     case 1n+p:
       (l, r) = got
       +half = (rows >> 1n : U32)
-      top bottom = blocks_par(p, Array.fork(U32, l), kind, b, mask, y, half) blocks_par(p, Array.fork(U32, r), kind, b, mask, (y + half : U32), (rows - half : U32))
+      top bottom = blocks_par(p, Array.fork(U32, l), kind, t, b, mask, y, half) blocks_par(p, Array.fork(U32, r), kind, t, b, mask, (y + half : U32), (rows - half : U32))
       Array.join(U32, top, bottom)
 
-def blocks(o: Array<U32>, +kind: U32, +b: Blur, +mask: U32) -> Array<U32>:
+def blocks(o: Array<U32>, +kind: U32, +t: Taps, +b: Blur, +mask: U32) -> Array<U32>:
   match b:
-    case Blur{_, +h, _, _, _, _, _}:
-      blocks_par(fork_depth(), Array.fork(U32, o), kind, b, mask, 0, h)
+    case Blur{_, +h, _, _, _, _, _, _}:
+      blocks_par(fork_depth(), Array.fork(U32, o), kind, t, b, mask, 0, h)
 
 def plane_at(+n: U32, +g: ConvertPlane.Geo, +k: U32) -> U32:
   (5 * n + ConvertPlane.base(g, k) : U32)
@@ -276,17 +310,20 @@ def put_kernel(n: Nat, o: Array<U32>, +at: U32, +c: U32) -> Array<U32>:
 def lut_base(+n: U32, +g: ConvertPlane.Geo) -> U32:
   (kernel_base(n, g) + OceanConvertData.kernel_size() : U32)
 
-def blurred(got: Array<U32> & Array<U32>, +w: U32, +h: U32, +out: U32) -> Array<U32> & Array<U32>:
+def zero_slot(+n: U32, +g: ConvertPlane.Geo) -> U32:
+  (lut_base(n, g) + 65536 : U32)
+
+def blurred(got: Array<U32> & Array<U32>, +w: U32, +h: U32, +out: U32, +t: Taps) -> Array<U32> & Array<U32>:
   (cells, o) = got
   +n = (w * h : U32)
   +g = ConvertPlane.geo(w, h)
-  +b = {Blur{w, h, ConvertPlane.words_of(w), src_base(n), tmp_base(n), out, kernel_base(n, g)} : Blur}
+  +b = {Blur{w, h, ConvertPlane.words_of(w), src_base(n), tmp_base(n), out, kernel_base(n, g), zero_slot(n, g)} : Blur}
   +z = plane_at(n, g, 0)
   +mh = plane_at(n, g, 1)
   +mv = plane_at(n, g, 2)
-  across = ConvertPlane.word_spread(ConvertPlane.nonzero(o, g, z, src_base(n)), g, mh, z)
-  down = ConvertPlane.vspread(across, g, mv, mh, plane_at(n, g, 3), half())
-  (cells, blocks(blocks(blocks(down, 0, b, mh), 1, b, mv), 2, b, mh))
+  spread = ConvertPlane.word_spread(ConvertPlane.nonzero(o, g, z, src_base(n)), g, mh, z)
+  reached = ConvertPlane.vspread(spread, g, mv, mh, plane_at(n, g, 3), half())
+  (cells, blocks(blocks(blocks(reached, 0, t, b, mh), 1, t, b, mv), 2, t, b, mh))
 
 # GenerateBlendedMap(kernelSize, sigma, levels, default) into the blend array from `out` on. Only the blocks within
 # half the kernel (< 32) of a nonzero source are summed (the others are exactly zero).
@@ -295,7 +332,7 @@ def blend_map(got: Array<U32> & Array<U32>, +w: U32, +h: U32, +l: Levels, +out: 
   +n = (w * h : U32)
   +g = ConvertPlane.geo(w, h)
   +lut = lut_base(n, g)
-  blurred(source_go(U32.to_nat(n), (cells, lut_fill(o, lut, l)), 0, src_base(n), lut), w, h, out)
+  blurred(source_go(U32.to_nat(n), (cells, lut_fill(o, lut, l)), 0, src_base(n), lut), w, h, out, taps())
 
 def blank(+size: U32) -> Array<U32>:
   Grid.alloc(Grid.depth_for(25n, size, 0n, 1), 0)
@@ -306,13 +343,13 @@ def maps_done(got: Array<U32> & Array<U32>, +w: U32, +h: U32) -> Grid.Grid & Arr
 
 # The three blended maps of do_blend in call order (cm: OCEAN_BRINEPOOL, g: OCEAN_HAZARDOUS, el: ellevels), as F32
 # bits in one array: cm from 0, g from N, el from 2N (then one map's source and pass buffer, planes, the kernel and
-# a tile -> level table).
+# a tile -> level table and a zero cell).
 def maps(g: Grid.Grid) -> Grid.Grid & Array<U32>:
   match g:
     case Grid.Grid{cells, +w, +h}:
       +n = (w * h : U32)
       +geo = ConvertPlane.geo(w, h)
-      o = put_kernel(U32.to_nat(OceanConvertData.kernel_size()), blank((lut_base(n, geo) + 65536 : U32)), kernel_base(n, geo), 0)
+      o = put_kernel(U32.to_nat(OceanConvertData.kernel_size()), blank((zero_slot(n, geo) + 1 : U32)), kernel_base(n, geo), 0)
       cm = blend_map((cells, o), w, h, cm_levels(), cm_base(n))
       gm = blend_map(cm, w, h, g_levels(), g_base(n))
       maps_done(blend_map(gm, w, h, el_levels(), el_base(n)), w, h)

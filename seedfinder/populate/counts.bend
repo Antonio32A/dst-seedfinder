@@ -245,10 +245,6 @@ def pick_prepared(+p: Prepared, rng: Pcg.Rng) -> U32 & Pcg.Rng:
     case Prepared{+items, +total}:
       pick_total(F64Cmp.gt(total, F64Repr.zero()), items, total, rng)
 
-def pick_units(+build: Builds.Build, +units: List<&2, U32>, rng: Pcg.Rng) -> U32 & Pcg.Rng:
-  +p = prepared(weighted(build, units))
-  pick_prepared(p, rng)
-
 def class_units(+build: Builds.Build, unfiltered: Bool, +variant: U32, +class: U32) -> List<&2, U32>:
   match unfiltered:
     case True{}:
