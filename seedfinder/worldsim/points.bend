@@ -14,7 +14,7 @@ import ../data/tile_groups.bend as TileGroupsData
 # (SiteTiles of ConvertToTileMap's build, computed once), GetPointsForSite, ReserveSpace, GetSiteArea, GetTile, SetTile,
 # ReserveTile, IsTileReserved, GetVisualTileAtPosition and ReplaceSingleNonLandTiles.
 
-# The site point lists (packed x | y << 16, scan order), their sizes and the sites' float positions, by site index.
+# The site point lists (SiteTiles' packed runs), their sizes and the sites' float positions, by site index.
 type Sites is Data:
   Sites{lists: TileTable.Tree<List<&2, U32>>, areas: TileTable.Tree<U32>, world: TileWorld.World}
 
@@ -31,12 +31,19 @@ type Picked is Type:
 type Reserved is Type:
   Reserved{grid: Grid.Grid, rng: Pcg.Rng, ok: Bool, x: U32, y: U32, n: U32}
 
+def area_of(runs: List<&2, U32>, +n: U32) -> U32:
+  match runs:
+    case Nil{}:
+      n
+    case Con{+run, rest}:
+      area_of(rest, (n + SiteTiles.run_count(run) : U32))
+
 def areas_of(lists: List<&2, List<&2, U32>>) -> List<&2, U32>:
   match lists:
     case Nil{}:
       Nil{}
-    case Con{+l, rest}:
-      U32.from_nat(List.length(&2, U32, l)) <> areas_of(rest)
+    case Con{+runs, rest}:
+      area_of(runs, 0) <> areas_of(rest)
 
 # The Sites of the world from its site point lists and their sizes.
 def sized_sites(+w: TileWorld.World, +lists: List<&2, List<&2, U32>>, +areas: List<&2, U32>) -> Sites:
@@ -58,14 +65,6 @@ def site_area(+s: Sites, +site: U32) -> U32:
 
 def barren() -> U32:
   TileGroupsData.tile_road()
-
-def fill(pts: List<&2, U32>, items: Array<U32>, +k: U32) -> Array<U32>:
-  match pts:
-    case Nil{}:
-      items
-    case Con{+p, rest}:
-      items[k] <- p
-      fill(rest, items, (k + 1 : U32))
 
 def scratch() -> Array<U32>:
   [0 : U32^11n]
@@ -92,20 +91,33 @@ def shuffled_of(sh: CRand.Shuffled, +n: U32) -> List<&2, U32> & Pcg.Rng:
     case CRand.Shuffled{items, s}:
       (collected(items, n), s)
 
-def shuffled_list(+windows: Bool, +pts: List<&2, U32>, +n: U32, rng: Pcg.Rng) -> List<&2, U32> & Pcg.Rng:
-  shuffled_of(CRand.random_shuffle(windows, fill(pts, scratch(), 0), n, rng), n)
+def fill_run(n: Nat, items: Array<U32>, +k: U32, +tile: U32) -> Array<U32>:
+  match n:
+    case 0n:
+      items
+    case 1n+p:
+      items[k] <- tile
+      fill_run(p, items, (k + 1 : U32), (tile + SiteTiles.pack(0, 1) : U32))
 
-def fill_counted(pts: List<&2, U32>, items: Array<U32>, +k: U32) -> Array<U32> & U32:
-  match pts:
+# The tiles of the runs from slot k on, and the slot after them.
+def fill_runs(runs: List<&2, U32>, items: Array<U32>, +k: U32) -> Array<U32> & U32:
+  match runs:
     case Nil{}:
       (items, k)
-    case Con{+p, rest}:
-      items[k] <- p
-      fill_counted(rest, items, (k + 1 : U32))
+    case Con{+run, rest}:
+      +count = SiteTiles.run_count(run)
+      fill_runs(rest, fill_run(U32.to_nat(count), items, k, SiteTiles.pack(SiteTiles.run_x(run), SiteTiles.run_y(run))), (k + count : U32))
 
-def shuffled_filled(+windows: Bool, got: Array<U32> & U32, rng: Pcg.Rng) -> (List<&2, U32> & Pcg.Rng) & U32:
+def shuffle_counted(+windows: Bool, got: Array<U32> & U32, rng: Pcg.Rng) -> CRand.Shuffled & U32:
   (items, +n) = got
-  (shuffled_of(CRand.random_shuffle(windows, items, n, rng), n), n)
+  (CRand.random_shuffle(windows, items, n, rng), n)
+
+def shuffled(+windows: Bool, +runs: List<&2, U32>, rng: Pcg.Rng) -> CRand.Shuffled & U32:
+  shuffle_counted(windows, fill_runs(runs, scratch(), 0), rng)
+
+def listed(got: CRand.Shuffled & U32) -> List<&2, U32> & Pcg.Rng:
+  (sh, +n) = got
+  shuffled_of(sh, n)
 
 def in_bounds(+x: U32, +y: U32, +w: U32, +h: U32) -> Bool:
   (x < w : U32) && (y < h : U32)
@@ -136,28 +148,9 @@ def point_at(inside: Bool, g: Grid.Grid, +x: U32, +y: U32, +w: U32) -> Grid.Grid
     case False{}:
       (g, Grid.cell(TileGroups.invalid(), 0))
 
-def filter_loop(pts: List<&2, U32>, got: Grid.Grid & U32, +x: U32, +y: U32, +pending: Bool, +w: U32, +h: U32, acc: List<&2, Pt>) -> Grid.Grid & List<&2, Pt>:
-  match pts:
-    case Nil{}:
-      (g, +cell) = got
-      (g, List.reverse(&2, Pt, keep_point(pending && usable(cell), x, y, cell, acc)))
-    case Con{+v, rest}:
-      (g, +cell) = got
-      +vx = SiteTiles.unpack_x(v)
-      +vy = SiteTiles.unpack_y(v)
-      filter_loop(rest, point_at(in_bounds(vx, vy, w, h), g, vx, vy, w), vx, vy, True{}, w, h,
-        keep_point(pending && usable(cell), x, y, cell, acc))
-
 def picked_of(got: Grid.Grid & List<&2, Pt>, rng: Pcg.Rng, +n: U32, +order: List<&2, U32>) -> Picked:
   (g, +kept) = got
   Picked{g, rng, n, order, kept}
-
-def filtered(g: Grid.Grid, got: (List<&2, U32> & Pcg.Rng) & U32) -> Picked:
-  match g:
-    case Grid.Grid{cells, +w, +h}:
-      (sh, +n) = got
-      (+order, rng) = sh
-      picked_of(filter_loop(order, (Grid.Grid{cells, w, h}, 0), 0, 0, False{}, w, h, Nil{}), rng, n, order)
 
 def keep_one(got: Grid.Grid & U32, +x: U32, +y: U32, acc: List<&2, Pt>) -> Grid.Grid & List<&2, Pt>:
   (g, +cell) = got
@@ -195,15 +188,11 @@ def picked_from(+ordered: Bool, g: Grid.Grid, got: CRand.Shuffled & U32) -> Pick
     case CRand.Shuffled{items, rng}:
       kept_from(order_if(ordered, items, n), g, rng, n)
 
-def shuffle_counted(+windows: Bool, got: Array<U32> & U32, rng: Pcg.Rng) -> CRand.Shuffled & U32:
-  (items, +n) = got
-  (CRand.random_shuffle(windows, items, n, rng), n)
-
 # GetPointsForSite: the site's points shuffled (n - 1 rand() calls), then those inside the map, not reserved and
 # not IMPASSABLE/INVALID, typed by their tile (the barren tile when reserved or disconnected). The shuffled list is
 # kept only when `ordered` (else Nil).
 def points_for_site(+windows: Bool, +ordered: Bool, +s: Sites, +site: U32, g: Grid.Grid, rng: Pcg.Rng) -> Picked:
-  picked_from(ordered, g, shuffle_counted(windows, fill_counted(site_list(s, site), scratch(), 0), rng))
+  picked_from(ordered, g, shuffled(windows, site_list(s, site), rng))
 
 # (int)x for a Lua number (lua_tointeger: truncation toward zero), as two's complement.
 def lua_int(+x: F64Repr.F64) -> U32:
@@ -574,17 +563,20 @@ def reserve_loop(cands: List<&2, U32>, t: Try, +ask: Ask, +ground: List<&2, U32>
             case False{}:
               reserve_loop(rest, candidate(g, v, ask, ground), ask, ground)
 
-def centre_of(pts: List<&2, U32>, +sx: U32, +sy: U32) -> List<&2, U32>:
-  match pts:
+def holds(+run: U32, +x: U32, +y: U32) -> Bool:
+  U32.is_eq(SiteTiles.run_x(run), x) && ((y - SiteTiles.run_y(run) : U32) < SiteTiles.run_count(run) : U32)
+
+def centre_of(runs: List<&2, U32>, +sx: U32, +sy: U32) -> List<&2, U32>:
+  match runs:
     case Nil{}:
       Nil{}
-    case Con{+p, rest}:
-      Bool.pick(List<&2, U32>, U32.is_eq(SiteTiles.unpack_x(p), sx) && U32.is_eq(SiteTiles.unpack_y(p), sy), [p], centre_of(rest, sx, sy))
+    case Con{+run, rest}:
+      Bool.pick(List<&2, U32>, holds(run, sx, sy), [SiteTiles.run_of(sx, sy, 1)], centre_of(rest, sx, sy))
 
-def centre_in(+t: TileWorld.Site, +pts: List<&2, U32>) -> List<&2, U32>:
+def centre_in(+t: TileWorld.Site, +runs: List<&2, U32>) -> List<&2, U32>:
   match t:
     case TileWorld.Site{_, +x, +y, _, _, _}:
-      centre_of(pts, F32Ops.to_i32(x), F32Ops.to_i32(y))
+      centre_of(runs, F32Ops.to_i32(x), F32Ops.to_i32(y))
 
 def candidates(centre: Bool, +s: Sites, +site: U32) -> List<&2, U32>:
   match centre:
@@ -594,13 +586,6 @@ def candidates(centre: Bool, +s: Sites, +site: U32) -> List<&2, U32>:
       match s:
         case Sites{_, _, +w}:
           centre_in(TileWorld.site(w, site), site_list(s, site))
-
-def candidate_count(centre: Bool, +s: Sites, +site: U32, +cands: List<&2, U32>) -> U32:
-  match centre:
-    case False{}:
-      site_area(s, site)
-    case True{}:
-      U32.from_nat(List.length(&2, U32, cands))
 
 def reserved_of(t: Try, rng: Pcg.Rng, +n: U32) -> Reserved:
   match t:
@@ -617,6 +602,4 @@ def reserve_shuffled(got: List<&2, U32> & Pcg.Rng, g: Grid.Grid, +ask: Ask, +gro
 # skips that) and is free (fill_mask 1/2/4 allow invalid, disconnected, reserved tiles) is reserved and painted with
 # the ground tiles (x outer, y inner; 0 keeps the tile). `n` is the site's full point count.
 def reserve_space(+windows: Bool, +s: Sites, +site: U32, +ask: Ask, +position: U32, +ground: List<&2, U32>, g: Grid.Grid, rng: Pcg.Rng) -> Reserved:
-  +centre = U32.is_eq(position, 1)
-  +cands = candidates(centre, s, site)
-  reserve_shuffled(shuffled_list(windows, cands, candidate_count(centre, s, site, cands), rng), g, ask, ground, site_area(s, site))
+  reserve_shuffled(listed(shuffled(windows, candidates(U32.is_eq(position, 1), s, site), rng)), g, ask, ground, site_area(s, site))

@@ -7,7 +7,7 @@ import ../worldsim/tiles/sitetiles.bend as SiteTiles
 # A failed attempt can lay out a map far wider than the usual 425 tiles: windows forest 440560 tries one of 1210.
 
 law far_point_survives_shuffle:
-  {Pair.fst(List<&2, U32>, Pcg.Rng, Points.shuffled_list(True{}, [SiteTiles.pack(697, 1086)], 1, Pcg.at_counter(440560, 0))) == [SiteTiles.pack(697, 1086)] : List<&2, U32>}
+  {Pair.fst(List<&2, U32>, Pcg.Rng, Points.listed(Points.shuffled(True{}, [SiteTiles.run_of(697, 1086, 1)], Pcg.at_counter(440560, 0)))) == [SiteTiles.pack(697, 1086)] : List<&2, U32>}
 
 def far_point_survives_shuffle():
   {==}

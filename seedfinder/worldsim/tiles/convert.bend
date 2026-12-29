@@ -94,57 +94,57 @@ def write_got(got: Array<U32> & U32, +i: U32, +tile: U32) -> Array<U32>:
 def write(cells: Array<U32>, +i: U32, +tile: U32) -> Array<U32>:
   write_got(cells[i], i, tile)
 
-def cell_index(+p: U32, +w: U32) -> U32:
-  Grid.index(SiteTiles.unpack_x(p), SiteTiles.unpack_y(p), w)
-
 # One painted cell: flat index and tile.
 type Stroke is Data:
   Stroke{index: U32, tile: U32}
 
-def stroke_if(pending: Bool, +i: U32, +tile: U32, acc: List<&2, Stroke>) -> List<&2, Stroke>:
-  match pending:
-    case True{}:
-      Stroke{i, tile} <> acc
-    case False{}:
-      acc
+def stroke(got: Array<U32> & F64Repr.F64, +i: U32, +r: Resolver, acc: List<&2, Stroke>) -> Array<U32> & List<&2, Stroke>:
+  (perm, +noise) = got
+  (perm, Stroke{i, resolve(r, noise)} <> acc)
 
-def noisy_strokes(pts: List<&2, U32>, got: Array<U32> & F64Repr.F64, +prev: U32, +pending: Bool, +w: U32, +r: Resolver, acc: List<&2, Stroke>) -> Array<U32> & List<&2, Stroke>:
-  match pts:
+def run_strokes(n: Nat, got: Array<U32> & List<&2, Stroke>, +x: U32, +y: U32, +w: U32, +r: Resolver) -> Array<U32> & List<&2, Stroke>:
+  match n:
+    case 0n:
+      got
+    case 1n+p:
+      (perm, acc) = got
+      run_strokes(p, stroke(Perlin.noise_eighths(perm, x, y), Grid.index(x, y, w), r, acc), x, (y + 1 : U32), w, r)
+
+def noisy_strokes(runs: List<&2, U32>, got: Array<U32> & List<&2, Stroke>, +w: U32, +r: Resolver) -> Array<U32> & List<&2, Stroke>:
+  match runs:
     case Nil{}:
-      (perm, +n) = got
-      (perm, List.reverse(&2, Stroke, stroke_if(pending, prev, resolve(r, n), acc)))
-    case Con{+p, rest}:
-      (perm, +n) = got
-      noisy_strokes(rest, Perlin.noise_eighths(perm, SiteTiles.unpack_x(p), SiteTiles.unpack_y(p)),
-        cell_index(p, w), True{}, w, r, stroke_if(pending, prev, resolve(r, n), acc))
+      (perm, acc) = got
+      (perm, List.reverse(&2, Stroke, acc))
+    case Con{+run, rest}:
+      noisy_strokes(rest, run_strokes(U32.to_nat(SiteTiles.run_count(run)), got, SiteTiles.run_x(run), SiteTiles.run_y(run), w, r), w, r)
 
-# A site's paint: a solid site writes its points straight to the tile map, a noisy site's cells are resolved first.
+# A site's paint: a solid site writes its runs straight to the tile map, a noisy site's cells are resolved first.
 type Run is Data:
-  Direct{tile: U32, pts: List<&2, U32>}
+  Direct{tile: U32, runs: List<&2, U32>}
   Strokes{strokes: List<&2, Stroke>}
 
 def stroked(got: Array<U32> & List<&2, Stroke>) -> Array<U32> & Run:
   (perm, +strokes) = got
   (perm, Strokes{strokes})
 
-def brush_run(b: Brush, +pts: List<&2, U32>, perm: Array<U32>, +w: U32) -> Array<U32> & Run:
+def brush_run(b: Brush, +runs: List<&2, U32>, perm: Array<U32>, +w: U32) -> Array<U32> & Run:
   match b:
     case Solid{+tile}:
-      (perm, Direct{tile, pts})
+      (perm, Direct{tile, runs})
     case Noisy{+r}:
-      stroked(noisy_strokes(pts, (perm, F64Repr.zero()), 0, False{}, w, r, Nil{}))
+      stroked(noisy_strokes(runs, (perm, Nil{}), w, r))
 
-def site_run(on: Bool, +n: TileWorld.Node, +pts: List<&2, U32>, perm: Array<U32>, +w: U32) -> Array<U32> & Run:
+def site_run(on: Bool, +n: TileWorld.Node, +runs: List<&2, U32>, perm: Array<U32>, +w: U32) -> Array<U32> & Run:
   match on:
     case False{}:
       (perm, Strokes{Nil{}})
     case True{}:
       match n:
         case TileWorld.Node{_, _, _, +tile, _, _, _, _, _, _}:
-          brush_run(brush_of(tile), pts, perm, w)
+          brush_run(brush_of(tile), runs, perm, w)
 
 type Job is Data:
-  Job{site: TileWorld.Site, tiles: List<&2, U32>}
+  Job{site: TileWorld.Site, runs: List<&2, U32>}
 
 def jobs_of(sites: List<&2, TileWorld.Site>, lists: List<&2, List<&2, U32>>) -> List<&2, Job>:
   match sites:
@@ -154,8 +154,8 @@ def jobs_of(sites: List<&2, TileWorld.Site>, lists: List<&2, List<&2, U32>>) -> 
       match lists:
         case Nil{}:
           Nil{}
-        case Con{+pts, more}:
-          Job{s, pts} <> jobs_of(rest, more)
+        case Con{+runs, more}:
+          Job{s, runs} <> jobs_of(rest, more)
 
 def keep_last(pending: Bool, +last: Run, acc: List<&2, Run>) -> List<&2, Run>:
   match pending:
@@ -169,9 +169,9 @@ def leaf_loop(jobs: List<&2, Job>, got: Array<U32> & Run, +pending: Bool, +w: U3
     case Nil{}:
       (_, +last) = got
       List.reverse(&2, Run, keep_last(pending, last, acc))
-    case Con{Job{+s, +pts}, rest}:
+    case Con{Job{+s, +runs}, rest}:
       (perm, +last) = got
-      leaf_loop(rest, site_run(painted(TileWorld.node_of(s)), TileWorld.node_of(s), pts, perm, w), True{}, w,
+      leaf_loop(rest, site_run(painted(TileWorld.node_of(s)), TileWorld.node_of(s), runs, perm, w), True{}, w,
         keep_last(pending, last, acc))
 
 def par_runs(+d: Nat, +jobs: List<&2, Job>, +n: Nat, +w: U32) -> List<&2, Run>:
@@ -190,17 +190,24 @@ def write_strokes(ss: List<&2, Stroke>, cells: Array<U32>) -> Array<U32>:
     case Con{Stroke{+i, +tile}, rest}:
       write_strokes(rest, write(cells, i, tile))
 
-def write_points(pts: List<&2, U32>, cells: Array<U32>, +w: U32, +tile: U32) -> Array<U32>:
-  match pts:
+def write_column(n: Nat, cells: Array<U32>, +i: U32, +w: U32, +tile: U32) -> Array<U32>:
+  match n:
+    case 0n:
+      cells
+    case 1n+p:
+      write_column(p, write(cells, i, tile), (i + w : U32), w, tile)
+
+def write_columns(runs: List<&2, U32>, cells: Array<U32>, +w: U32, +tile: U32) -> Array<U32>:
+  match runs:
     case Nil{}:
       cells
-    case Con{+p, rest}:
-      write_points(rest, write(cells, cell_index(p, w), tile), w, tile)
+    case Con{+run, rest}:
+      write_columns(rest, write_column(U32.to_nat(SiteTiles.run_count(run)), cells, Grid.index(SiteTiles.run_x(run), SiteTiles.run_y(run), w), w, tile), w, tile)
 
 def write_run(run: Run, cells: Array<U32>, +w: U32) -> Array<U32>:
   match run:
-    case Direct{+tile, pts}:
-      write_points(pts, cells, w, tile)
+    case Direct{+tile, runs}:
+      write_columns(runs, cells, w, tile)
     case Strokes{ss}:
       write_strokes(ss, cells)
 
@@ -253,8 +260,8 @@ def lists_of(counted: List<&2, SiteTiles.Counted>) -> List<&2, List<&2, U32>>:
   match counted:
     case Nil{}:
       Nil{}
-    case Con{SiteTiles.Counted{+tiles, _}, rest}:
-      tiles <> lists_of(rest)
+    case Con{SiteTiles.Counted{+runs, _}, rest}:
+      runs <> lists_of(rest)
 
 def sizes_of(counted: List<&2, SiteTiles.Counted>) -> List<&2, U32>:
   match counted:
@@ -263,7 +270,7 @@ def sizes_of(counted: List<&2, SiteTiles.Counted>) -> List<&2, U32>:
     case Con{SiteTiles.Counted{_, +count}, rest}:
       count <> sizes_of(rest)
 
-# The SiteTiles of every site, in site order (computed in parallel).
+# The SiteTiles of every site as runs, in site order (computed in parallel).
 def site_tiles(w: TileWorld.World) -> List<&2, List<&2, U32>>:
   lists_of(counted_site_tiles(w))
 

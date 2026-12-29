@@ -5,7 +5,8 @@ import ./world.bend as TileWorld
 # PolygonTilesWithinRadius (boostmap.cpp): the integer corners (x, y) of the polygon's float bounding box, x outer
 # and y inner, with sqrtf((x - cx)^2 + (y - cy)^2) < radius and inside the polygon by the float winding number
 # (per row, over the edges spanning it: the others add nothing).
-# A tile is packed as x | y << 16.
+# A tile is packed as x | y << 16, a run of tiles with one x and `count` consecutive y as x | y << 13 | count << 26
+# (a column of a radius 20 disk has at most 40 tiles, and no map is 8192 wide).
 
 def pack(+x: U32, +y: U32) -> U32:
   (x .|. (y << 16n) : U32)
@@ -15,6 +16,18 @@ def unpack_x(+p: U32) -> U32:
 
 def unpack_y(+p: U32) -> U32:
   (p >> 16n : U32)
+
+def run_of(+x: U32, +y: U32, +count: U32) -> U32:
+  (x .|. (y << 13n) .|. (count << 26n) : U32)
+
+def run_x(+run: U32) -> U32:
+  (run .&. 8191 : U32)
+
+def run_y(+run: U32) -> U32:
+  ((run >> 13n) .&. 8191 : U32)
+
+def run_count(+run: U32) -> U32:
+  (run >> 26n : U32)
 
 def is_left(+px: F32, +py: F32, +ax: F32, +ay: F32, +bx: F32, +by: F32) -> F32:
   ((bx - ax) * (py - ay) - (px - ax) * (by - ay) : F32)
@@ -114,23 +127,38 @@ def add_if(hit: Bool, +p: U32, acc: List<&2, U32>) -> List<&2, U32>:
     case True{}:
       p <> acc
 
-def keep(close: Bool, +segs: List<&2, Seg>, +x: U32, +y: U32, acc: List<&2, U32>) -> List<&2, U32>:
+def inside(close: Bool, +segs: List<&2, Seg>, +x: U32, +y: U32) -> Bool:
   match close:
     case False{}:
-      acc
+      False{}
     case True{}:
-      add_if(U32.is_ne(winding(segs, U32.to_f32(x), U32.to_f32(y), 0), 0), pack(x, y), acc)
+      U32.is_ne(winding(segs, U32.to_f32(x), U32.to_f32(y), 0), 0)
 
-def column(rows: List<&2, List<&2, Seg>>, go: Bool, +d: Disk, +maxy: F32, +x: U32, +y: U32, acc: List<&2, U32>) -> List<&2, U32>:
+# Closes the run of the `open` tiles before row y, if there are any.
+def close_run(+open: U32, +x: U32, +y: U32, acc: List<&2, U32>) -> List<&2, U32>:
+  add_if(U32.is_ne(open, 0), run_of(x, (y - open : U32), open), acc)
+
+def step_run(hit: Bool, +open: U32, +x: U32, +y: U32, acc: List<&2, U32>) -> U32 & List<&2, U32>:
+  match hit:
+    case True{}:
+      ((open + 1 : U32), acc)
+    case False{}:
+      (0, close_run(open, x, y, acc))
+
+# The runs of column x from row y on in front of `got`'s, the last one first; `got` starts with the open run's length.
+def column(rows: List<&2, List<&2, Seg>>, go: Bool, +d: Disk, +maxy: F32, +x: U32, +y: U32, got: U32 & List<&2, U32>) -> List<&2, U32>:
   match rows:
     case Nil{}:
-      acc
+      (+open, acc) = got
+      close_run(open, x, y, acc)
     case Con{+segs, rest}:
       match go:
         case False{}:
-          acc
+          (+open, acc) = got
+          close_run(open, x, y, acc)
         case True{}:
-          column(rest, (U32.to_f32((y + 1 : U32)) < maxy : F32), d, maxy, x, (y + 1 : U32), keep(near(d, x, y), segs, x, y, acc))
+          (+open, acc) = got
+          column(rest, (U32.to_f32((y + 1 : U32)) < maxy : F32), d, maxy, x, (y + 1 : U32), step_run(inside(near(d, x, y), segs, x, y), open, x, y, acc))
 
 def columns(n: Nat, go: Bool, +rows: List<&2, List<&2, Seg>>, +d: Disk, +b: Box, +x: U32, acc: List<&2, U32>) -> List<&2, U32>:
   match n:
@@ -145,7 +173,7 @@ def columns(n: Nat, go: Bool, +rows: List<&2, List<&2, Seg>>, +d: Disk, +b: Box,
             case Box{_, +maxx, +miny, +maxy}:
               +y0 = trunc_wrap(miny)
               columns(p, (U32.to_f32((x + 1 : U32)) < maxx : F32), rows, d, b, (x + 1 : U32),
-                column(rows, (U32.to_f32(y0) < maxy : F32), d, maxy, x, y0, acc))
+                column(rows, (U32.to_f32(y0) < maxy : F32), d, maxy, x, y0, (0, acc)))
 
 # Per scan row y0, y0 + 1, ... below maxy, the polygon edges spanning it.
 def rows_of(n: Nat, go: Bool, +poly: List<&2, TileWorld.Point>, +maxy: F32, +y: U32) -> List<&2, List<&2, Seg>>:
@@ -159,21 +187,36 @@ def rows_of(n: Nat, go: Bool, +poly: List<&2, TileWorld.Point>, +maxy: F32, +y: 
         case True{}:
           row_segs(poly, U32.to_f32(y)) <> rows_of(p, (U32.to_f32((y + 1 : U32)) < maxy : F32), poly, maxy, (y + 1 : U32))
 
-# Packed tiles in scan order and their count.
+# Packed runs in scan order and the number of their tiles.
 type Counted is Data:
-  Counted{tiles: List<&2, U32>, count: U32}
+  Counted{runs: List<&2, U32>, count: U32}
 
+def run_tiles(n: Nat, +tile: U32, tail: List<&2, U32>) -> List<&2, U32>:
+  match n:
+    case 0n:
+      tail
+    case 1n+p:
+      tile <> run_tiles(p, (tile + pack(0, 1) : U32), tail)
+
+def tiles_from(runs: List<&2, U32>) -> List<&2, U32>:
+  match runs:
+    case Nil{}:
+      Nil{}
+    case Con{+run, rest}:
+      run_tiles(U32.to_nat(run_count(run)), pack(run_x(run), run_y(run)), tiles_from(rest))
+
+# The packed tiles in scan order.
 def tiles_of(c: Counted) -> List<&2, U32>:
   match c:
-    case Counted{tiles, _}:
-      tiles
+    case Counted{runs, _}:
+      tiles_from(runs)
 
-def counted_reverse(xs: List<&2, U32>, acc: List<&2, U32>, +n: U32) -> Counted:
-  match xs:
+def counted_reverse(runs: List<&2, U32>, acc: List<&2, U32>, +n: U32) -> Counted:
+  match runs:
     case Nil{}:
       Counted{acc, n}
-    case Con{+x, rest}:
-      counted_reverse(rest, x <> acc, (n + 1 : U32))
+    case Con{+run, rest}:
+      counted_reverse(rest, run <> acc, (n + run_count(run) : U32))
 
 def scan(+poly: List<&2, TileWorld.Point>, +d: Disk, b: Box) -> Counted:
   match b:
@@ -183,7 +226,7 @@ def scan(+poly: List<&2, TileWorld.Point>, +d: Disk, b: Box) -> Counted:
       +rows = rows_of(U32.to_nat(65536), (U32.to_f32(y0) < maxy : F32), poly, maxy, y0)
       counted_reverse(columns(U32.to_nat(65536), (U32.to_f32(x0) < maxx : F32), rows, d, Box{minx, maxx, miny, maxy}, x0, Nil{}), Nil{}, 0)
 
-# PolygonTilesWithinRadius(poly, (cx, cy), radius), packed tiles in scan order.
+# PolygonTilesWithinRadius(poly, (cx, cy), radius) as counted runs.
 def within_radius(+poly: List<&2, TileWorld.Point>, +cx: F32, +cy: F32, +radius: F32) -> Counted:
   match poly:
     case Nil{}:
@@ -191,12 +234,12 @@ def within_radius(+poly: List<&2, TileWorld.Point>, +cx: F32, +cy: F32, +radius:
     case Con{_, _}:
       scan(poly, Disk{cx, cy, radius}, bounds(poly, Box{max_float(), (0.0 - max_float() : F32), max_float(), (0.0 - max_float() : F32)}))
 
-# SiteTiles / SitePoints with its size (GetSiteArea): the site's polygon within radius 20 of the site.
+# SiteTiles / SitePoints with its size (GetSiteArea) as counted runs: the site's polygon within radius 20 of the site.
 def counted_site_tiles(s: TileWorld.Site) -> Counted:
   match s:
     case TileWorld.Site{_, +x, +y, _, _, +polygon}:
       within_radius(polygon, x, y, 20.0)
 
-# SiteTiles / SitePoints: the site's polygon within radius 20 of the site.
+# SiteTiles / SitePoints as packed tiles.
 def site_tiles(s: TileWorld.Site) -> List<&2, U32>:
   tiles_of(counted_site_tiles(s))
