@@ -70,7 +70,7 @@ build/seedfinder world dump 123456 --platform linux -o 123456.dstw
 build/seedfinder world dump 123456 --platform linux --shard caves -o 123456.dstw
 build/seedfinder +RTS --threads 16 -RTS world dump 0 999 --platform linux -o worlds  # worlds/<seed>.dstw, worlds must exist
 build/seedfinder world dump 123456 --platform linux --build 757748 -o 123456.dstw  # another game build
-build/seedfinder selftest --cases 20000000                                       # the F64 fast paths
+build/seedfinder selftest --cases 20000000                                       # the native fast paths
 ```
 
 `world find` flags on top of the ones in [docs/config.md](../docs/config.md):
@@ -136,8 +136,10 @@ spawner); `scripts/groundtruth/compare_caves_early.py` compares those with the w
 
 `selftest [--cases N]` checks the native fast paths of the soft F64 (`seedfinder/native/f64.c`: add, sub, mul, div,
 sqrt, fma, the compares, `from_u32_signed`, `to_i32`, `floor` and `ceil` on the FPU wherever IEEE-754 fixes every
-result bit; any other input runs the Bend body). It runs N operand sets (default 1000000) through each fast path and
-its Bend body and exits with status 1 when a result differs. Every build has it (native, wasm, wasm-single): run it
+result bit; any other input runs the Bend body) and of the ocean conversion (`seedfinder/native/ocean.c`: the blend's
+kernel sums and the noise's octave sums, several cells at a time). It runs N operand sets (default 1000000) through
+each F64 fast path and its Bend body, and an ocean run for up to one in eight of them, half of those without AVX2. It
+exits with status 1 when a result differs. Every build has it (native, wasm, wasm-single): run it
 on each after changing the compiler, its flags or the libm.
 
 - `--time-limit` stops the search, `--start-seed` with the printed `next_seed` continues it.

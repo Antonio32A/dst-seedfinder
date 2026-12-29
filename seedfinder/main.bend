@@ -15,6 +15,7 @@ import ./prefilter/command.bend as PrefilterCommand
 import ./gen/run.bend as GenRun
 import ./gen/dump.bend as GenDump
 import ./native/f64.bend as NativeF64
+import ./native/ocean.bend as NativeOcean
 
 # Usage (default world settings):
 #   seedfinder setpiece find [FROM] [TO] [Name[:min[:max]] ...] [--shard forest|caves] [--build NUMBER]
@@ -151,9 +152,10 @@ def world(+args: List<&2, String>) -> IO(Unit):
 def selftest(+args: List<&2, String>) -> IO(Unit):
   +cases = Args.read_or(Args.flag_value(args, "--cases"), 1000000)
   do IO<Unit>:
-    +differ : U32 <- NativeF64.native_f64_check(cases)
-    Bool.pick(IO(Unit), U32.is_zero(differ), IO.print("selftest: the F64 fast paths give the Bend body's results on " ++ U32.show(cases) ++ " operand sets"),
-      IO.die(Unit, 1, "selftest: " ++ U32.show(differ) ++ " F64 fast path results differ from the Bend body's"))
+    +numbers : U32 <- NativeF64.native_f64_check(cases)
+    +oceans : U32 <- NativeOcean.native_ocean_check(cases)
+    Bool.pick(IO(Unit), U32.is_zero(numbers) && U32.is_zero(oceans), IO.print("selftest: the native fast paths give the Bend bodies' results on " ++ U32.show(cases) ++ " operand sets"),
+      IO.die(Unit, 1, "selftest: " ++ U32.show(numbers) ++ " F64 fast path results and " ++ U32.show(oceans) ++ " ocean fast path runs differ from the Bend bodies'"))
 
 def run(+command: String, +args: List<&2, String>) -> IO(Unit):
   Bool.pick(IO(Unit), String.eq(command, "setpiece"), setpiece(args),
