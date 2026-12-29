@@ -564,10 +564,6 @@ def enter(+build: Builds.Build, job: GenJob.Job, +st: Tr) -> GenJob.Job & List<&
   match job:
     case GenJob.JStart{+c, +a, +rng}:
       (start_job(build, U32.is_eq(a, 1), c, a, rng), start_lines(st, a, rng))
-    case GenJob.JFirst{+c, +a, +s, +k}:
-      (GenJob.advance(build, GenJob.JFirst{c, a, s, k}), Nil{})
-    case GenJob.JSecond{+c, +a, +s, +k, +first}:
-      (GenJob.advance(build, GenJob.JSecond{c, a, s, k, first}), Nil{})
     case GenJob.JCommit{+c, +a, +s, +k, +second}:
       (GenJob.advance(build, GenJob.JCommit{c, a, s, k, second}), commit_lines(build, st, c, a, s, k, second))
     case GenJob.JTiles{+c, +a, +s, +k, +size, +sites, +ahead}:
@@ -580,14 +576,14 @@ def enter(+build: Builds.Build, job: GenJob.Job, +st: Tr) -> GenJob.Job & List<&
       mazed_lines(build, land, st, c, a, s, k, w, sites)
     case GenJob.JPost{+c, +a, +s, +w, land, +graph}:
       post_lines(build, c, w, land, rc_of(st, a, s), graph)
-    case GenJob.JGround{+c, +a, +s, +k, +w, land, +sites}:
-      (GenJob.advance(build, GenJob.JGround{c, a, s, k, w, land, sites}), Nil{})
     case GenJob.JWorld{+c, +a, world}:
       (stopped(c, a), world_lines(world, tr_seed(st), a))
     case GenJob.JDone{+c, +a, +o}:
       (stopped(c, a), [verdict_line(a, done_name(o, tr_last(st)), 0)])
     case GenJob.JOcean{+c, +a, landed}:
       (stopped(c, a), Nil{})
+    case _:
+      (GenJob.advance(build, job), Nil{})
 
 def tr_chunks(+st: Tr) -> List<&2, List<&2, String>>:
   match st:

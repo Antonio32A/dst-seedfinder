@@ -314,8 +314,6 @@ def outcome_name(+o: GenJob.Outcome) -> String:
 # The records of a stage the job has just entered, and the job handed back.
 def entered(+build: Builds.Build, job: GenJob.Job, +st: Tr) -> GenJob.Job & List<&2, String>:
   match job:
-    case GenJob.JStart{+c, +a, +rng}:
-      (GenJob.JStart{c, a, rng}, Nil{})
     case GenJob.JFirst{+c, +a, +s, +k}:
       (GenJob.JFirst{c, a, s, k}, graph_lines(build, s, k, a, 1))
     case GenJob.JSecond{+c, +a, +s, +k, +first}:
@@ -334,12 +332,8 @@ def entered(+build: Builds.Build, job: GenJob.Job, +st: Tr) -> GenJob.Job & List
       (GenJob.JDone{c, a, o}, outcome_line(a, outcome_name(o)))
     case GenJob.JTiled{+c, +a, +s, +k, +w, grid, +rng, placed, +sites}:
       (GenJob.JTiled{c, a, s, k, w, grid, rng, placed, sites}, outcome_line(a, "tiled"))
-    case GenJob.JMazed{+c, +a, +s, +k, +w, land, +sites}:
-      (GenJob.JMazed{c, a, s, k, w, land, sites}, Nil{})
-    case GenJob.JPost{+c, +a, +s, +w, land, +graph}:
-      (GenJob.JPost{c, a, s, w, land, graph}, Nil{})
-    case GenJob.JGround{+c, +a, +s, +k, +w, land, +sites}:
-      (GenJob.JGround{c, a, s, k, w, land, sites}, Nil{})
+    case _:
+      (job, Nil{})
 
 def start_counter(+stage: U32, +seed: U32, +ctr: U32, +rng: Pcg.Rng) -> U32:
   Bool.pick(U32, U32.is_zero(stage), Pcg.counter(seed, rng), ctr)
