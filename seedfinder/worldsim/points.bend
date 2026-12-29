@@ -359,35 +359,41 @@ def replace_cell(got: Grid.Grid & Around, +i: U32) -> Grid.Grid:
   (g, +a) = got
   replace_if(replaced(a), g, i, a)
 
-def replace_column(n: Nat, g: Grid.Grid, +i: U32, +w: U32) -> Grid.Grid:
-  match n:
-    case 0n:
-      g
-    case 1n+p:
-      replace_column(p, replace_cell(around_c(Grid.get(g, i), i, w), i), (i + w : U32), w)
-
-def replace_columns(n: Nat, g: Grid.Grid, +x: U32, +w: U32, +h: U32) -> Grid.Grid:
-  match n:
-    case 0n:
-      g
-    case 1n+p:
-      replace_columns(p, replace_column(U32.to_nat((h - 2 : U32)), g, (w + x : U32), w), (x + 1 : U32), w, h)
-
-def replace_sized(big: Bool, g: Grid.Grid) -> Grid.Grid:
-  match big:
-    case False{}:
-      g
+def replace_unless(same: Bool, g: Grid.Grid, +i: U32, +w: U32) -> Grid.Grid:
+  match same:
     case True{}:
-      match g:
-        case Grid.Grid{cells, +w, +h}:
-          replace_columns(U32.to_nat((w - 2 : U32)), Grid.Grid{cells, w, h}, 1, w, h)
+      g
+    case False{}:
+      replace_cell(around_c(Grid.get(g, i), i, w), i)
 
-# ReplaceSingleNonLandTiles: x outer, y inner over the interior, in place, a land tile with no land neighbour or a
-# non-land tile with four land neighbours takes its left neighbour's tile.
+# The n cells from i on, whose first is `own` and second is in `got`. A cell like its right neighbour always stays.
+def replace_row(n: Nat, got: Grid.Grid & U32, +i: U32, +w: U32, +own: U32) -> Grid.Grid:
+  match n:
+    case 0n:
+      (g, _) = got
+      g
+    case 1n+p:
+      (g, +right) = got
+      replace_row(p, Grid.get(replace_unless(U32.is_eq(own, right), g, i, w), (i + 2 : U32)), (i + 1 : U32), w, right)
+
+def replace_from(got: Grid.Grid & U32, +i: U32, +w: U32) -> Grid.Grid:
+  (g, +own) = got
+  replace_row(Nat.sub(U32.to_nat(w), 2n), Grid.get(g, (i + 1 : U32)), i, w, own)
+
+def replace_rows(n: Nat, g: Grid.Grid, +i: U32, +w: U32) -> Grid.Grid:
+  match n:
+    case 0n:
+      g
+    case 1n+p:
+      replace_rows(p, replace_from(Grid.get(g, i), i, w), (i + w : U32), w)
+
+# ReplaceSingleNonLandTiles: over the interior, in place, a land tile with no land neighbour or a non-land tile with
+# four land neighbours takes its left neighbour's tile. The game goes column by column; row by row gives the same map, as
+# either way a cell comes after its left and upper neighbours and before the other two.
 def replace_single_non_land(g: Grid.Grid) -> Grid.Grid:
   match g:
     case Grid.Grid{cells, +w, +h}:
-      replace_sized((w >= 3 : U32), Grid.Grid{cells, w, h})
+      replace_rows(Nat.sub(U32.to_nat(h), 2n), Grid.Grid{cells, w, h}, (w + 1 : U32), w)
 
 type Try is Type:
   Try{grid: Grid.Grid, done: Bool, x: U32, y: U32}

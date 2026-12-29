@@ -39,6 +39,7 @@ import ./laws/route_round_trip.bend as LawsRouteRoundTrip
 import ./laws/route_rows.bend as LawsRouteRows
 import ./laws/routes.bend as LawsRoutes
 import ./laws/search_world.bend as LawsSearchWorld
+import ./laws/single_tiles.bend as LawsSingleTiles
 import ./laws/site_tiles.bend as LawsSiteTiles
 import ./laws/voronoi.bend as LawsVoronoi
 import ./laws/walk_floor.bend as LawsWalkFloor
