@@ -3,18 +3,19 @@
 // worldsim/layout/kk.bend in IEEE doubles, same operation order (exact caches, cycle skipping, norm bound).
 // Words in (an array, consumed): n, left, arc count, arcs (from, to), then n positions (x hi, x lo, y hi, y lo). Words
 // out (a new array): n, then the n positions.
-// Four lanes (AVX2 when the CPU has it, two registers each elsewhere) do the scalar pair's IEEE operations and every
-// sum adds the pairs in index order. kn_4_near and the diagonal's constants (stiffness 0, length 0, distance 1, which
-// add 0 to every sum) are only right in rows of finite sums, so a row with any other sum is redone by the scalar pairs.
+// Four lanes (AVX2 when the CPU has it, two registers each elsewhere; two lanes in WebAssembly, where V8 spills four) do
+// the scalar pair's IEEE operations and every sum adds the pairs in index order. kn_legs and the diagonal's constants
+// (stiffness 0, length 0, distance 1, which add 0 to every sum) are only right in rows of finite sums, so a row with any
+// other sum is redone by the scalar pairs.
 // The matrices are symmetric: the partial of (i, p) is 0.0 minus the (p, i) one, so column p is written from row p once
 // its Newton steps end. Only the sign of a zero can differ, and no sum or gradient, which are never -0, can show it. The
 // hop graph must be undirected (every arc in both directions, as the Bend side builds it).
 // The kernels, the inner loop and the run are exported from WebAssembly: V8 tiers a function up only for the calls after
 // it got hot, and wasm-opt inlines a function with one caller, noinline or not, unless it is exported. A map preview
 // makes one or two passes, so a loop inlined into the pass would run unoptimized.
-// A row refresh takes the distances in one pass and the partials in a second (shorter dependency chains per lane group);
-// when the gradient norm before a Newton step is at least 0.25, another step almost always follows, so that step's
-// partials pass also sums the next step's Hessian, whose add chain then overlaps the divisions.
+// Distances are kept for one row at a time: they follow from the positions, and a matrix of them would push the other
+// solvers' matrices out of the shared cache. When the gradient norm before a Newton step is at least 0.25, another step
+// almost always follows, so that step's refresh also sums the next step's Hessian.
 
 #pragma STDC FP_CONTRACT OFF
 #pragma clang fp contract(off)
@@ -49,14 +50,13 @@ static double kn_norm(double dx, double dy) { return kn_hypot(kn_quiet(fabs(dx))
 static void kn_refresh_pair(Kn* k, u32 m, u32 i, double* sums) {
   size_t at = KN_AT(k, m, i);
   double dx = k->x[m] - k->x[i], dy = k->y[m] - k->y[i], d = kn_norm(dx, dy), r = (double)k->len[at] / d;
-  k->pd[at] = d;
   k->xy[2 * at] = k->ck[at] * (dx - r * dx); k->xy[2 * at + 1] = k->ck[at] * (dy - r * dy);
   sums[0] = sums[0] + k->xy[2 * at]; sums[1] = sums[1] + k->xy[2 * at + 1];
 }
 
 static void kn_hessian_pair(const Kn* k, u32 p, u32 i, double* hs) {
   size_t at = KN_AT(k, p, i);
-  double dx = k->x[p] - k->x[i], dy = k->y[p] - k->y[i], d = k->pd[at], c = k->ck[at], l = (double)k->len[at];
+  double dx = k->x[p] - k->x[i], dy = k->y[p] - k->y[i], d = kn_norm(dx, dy), c = k->ck[at], l = (double)k->len[at];
   double d2 = d * d, inv = 1.0 / (d2 * d), cl = c * l;
   hs[0] = hs[0] + c * (1.0 + (l * (dx * dx - d2)) * inv);
   hs[1] = hs[1] + ((cl * dx) * dy) * inv;
@@ -67,83 +67,141 @@ static void kn_hessian_pair(const Kn* k, u32 p, u32 i, double* hs) {
 #define KN_IN static inline __attribute__((always_inline))
 #if defined(__wasm__)
 #define KN_KERNEL __attribute__((used, noinline, target("simd128")))
+#define KN_LANES 2
+#define KN_DEEP 0
 #else
 #define KN_KERNEL KN_IN
+#define KN_LANES 4
+#define KN_DEEP 1
 #endif
 
 typedef double Kn2 __attribute__((vector_size(16)));
-typedef double Kn4 __attribute__((vector_size(32)));
-typedef int64_t KnM __attribute__((vector_size(32)));
-typedef int32_t KnS __attribute__((vector_size(16)));
+typedef double KnV __attribute__((vector_size(8 * KN_LANES)));
+typedef int64_t KnM __attribute__((vector_size(8 * KN_LANES)));
+typedef int32_t KnS __attribute__((vector_size(4 * KN_LANES)));
 
 KN_IN Kn2 kn_2_load(const double* p) { Kn2 v; memcpy(&v, p, sizeof v); return v; }
 KN_IN void kn_2_save(double* p, Kn2 v) { memcpy(p, &v, sizeof v); }
-KN_IN Kn4 kn_4_load(const double* p) { Kn4 v; memcpy(&v, p, sizeof v); return v; }
-KN_IN void kn_4_save(double* p, Kn4 v) { memcpy(p, &v, sizeof v); }
-KN_IN Kn4 kn_4_lens(const u32* p) { KnS v; memcpy(&v, p, sizeof v); return __builtin_convertvector(v, Kn4); }
-KN_IN Kn4 kn_4_pick(KnM m, Kn4 a, Kn4 b) { return (Kn4)((m & (KnM)a) | (~m & (KnM)b)); }
+KN_IN KnV kn_v_load(const double* p) { KnV v; memcpy(&v, p, sizeof v); return v; }
+KN_IN void kn_v_save(double* p, KnV v) { memcpy(p, &v, sizeof v); }
+KN_IN KnV kn_v_lens(const u32* p) { KnS v; memcpy(&v, p, sizeof v); return __builtin_convertvector(v, KnV); }
+KN_IN KnV kn_v_pick(KnM m, KnV a, KnV b) { return (KnV)((m & (KnM)a) | (~m & (KnM)b)); }
 
 // Read from memory once per kernel: V8 builds a vector constant again at every use.
-KN_IN Kn4 kn_4_one(void) { static const volatile double one = 1.0; return (Kn4){} + one; }
+KN_IN KnV kn_v_one(void) { static const volatile double one = 1.0; return (KnV){} + one; }
 
-// kn_norm for finite legs that are not both 0; with any other legs both versions leave a partial that is NaN.
-KN_IN Kn4 kn_4_near(Kn4 dx, Kn4 dy, Kn4 one) {
-  Kn4 x = __builtin_elementwise_abs(dx), y = __builtin_elementwise_abs(dy);
-  Kn4 hi = kn_4_pick(x > y, x, y), rat = kn_4_pick(x < y, x, y) / hi;
-  return hi * __builtin_elementwise_sqrt(one + rat * rat);
-}
+typedef struct { const double *x, *y, *ck; const u32* len; double *pd, *xy; KnV xp, yp, one; u32 p, end; } KnRow;
+typedef struct { KnV dx, dy, c; } KnGroup;
+typedef struct { KnV hi, square; } KnLegs;
+typedef struct { KnV ratio, cube; } KnQuotients;
+typedef struct { Kn2 g; KnV h[4 / KN_LANES]; } KnSums;
 
-KN_IN Kn4 kn_4_hessian_add(Kn4 h, Kn4 dx, Kn4 dy, Kn4 d, Kn4 l, Kn4 c, Kn4 one) {
-  Kn4 d2 = d * d, inv = one / (d2 * d), cl = c * l;
-  Kn4 xx = c * (one + (l * (dx * dx - d2)) * inv), xy = ((cl * dx) * dy) * inv;
-  Kn4 yx = ((cl * dy) * dx) * inv, yy = c * (one + (l * (dy * dy - d2)) * inv);
-  Kn4 xeven = __builtin_shufflevector(xx, xy, 0, 4, 2, 6), xodd = __builtin_shufflevector(xx, xy, 1, 5, 3, 7);
-  Kn4 yeven = __builtin_shufflevector(yx, yy, 0, 4, 2, 6), yodd = __builtin_shufflevector(yx, yy, 1, 5, 3, 7);
-  h = h + __builtin_shufflevector(xeven, yeven, 0, 1, 4, 5);
-  h = h + __builtin_shufflevector(xodd, yodd, 0, 1, 4, 5);
-  h = h + __builtin_shufflevector(xeven, yeven, 2, 3, 6, 7);
-  return h + __builtin_shufflevector(xodd, yodd, 2, 3, 6, 7);
-}
-
-// Row p's distances and partials, their sums and, `ahead`, its Hessian over the columns in whole lane groups; answers the
-// first column left.
-KN_IN u32 kn_4_partials(Kn* k, u32 p, double* sums, double* hs, int ahead) {
+KN_IN KnRow kn_row(const Kn* k, u32 p) {
   size_t row = KN_AT(k, p, 0);
-  const double *x = k->x, *y = k->y, *ck = k->ck + row;
-  const u32* len = k->len + row;
-  double *pd = k->pd + row, *xy = k->xy + 2 * row;
-  Kn4 xp = (Kn4){} + x[p], yp = (Kn4){} + y[p], one = kn_4_one(), h = {0.0};
-  Kn2 s = {0.0};
-  u32 end = k->n & ~3u;
-  for (u32 i = 0; i < end; i += 4) kn_4_save(pd + i, kn_4_near(xp - kn_4_load(x + i), yp - kn_4_load(y + i), one));
-  pd[p] = 1.0;
-  for (u32 i = 0; i < end; i += 4) {
-    Kn4 dx = xp - kn_4_load(x + i), dy = yp - kn_4_load(y + i), d = kn_4_load(pd + i), c = kn_4_load(ck + i), l = kn_4_lens(len + i);
-    Kn4 r = l / d, px = c * (dx - r * dx), py = c * (dy - r * dy);
-    Kn4 even = __builtin_shufflevector(px, py, 0, 4, 2, 6), odd = __builtin_shufflevector(px, py, 1, 5, 3, 7);
-    Kn4 lo = __builtin_shufflevector(even, odd, 0, 1, 4, 5), hi = __builtin_shufflevector(even, odd, 2, 3, 6, 7);
-    kn_4_save(xy + 2 * i, lo); kn_4_save(xy + 2 * i + 4, hi);
-    s = s + __builtin_shufflevector(lo, lo, 0, 1); s = s + __builtin_shufflevector(lo, lo, 2, 3);
-    s = s + __builtin_shufflevector(hi, hi, 0, 1); s = s + __builtin_shufflevector(hi, hi, 2, 3);
-    if (ahead) h = kn_4_hessian_add(h, dx, dy, d, l, c, one);
+  return (KnRow){k->x, k->y, k->ck + row, k->len + row, k->pd, k->xy + 2 * row,
+                 (KnV){} + k->x[p], (KnV){} + k->y[p], kn_v_one(), p, k->n / KN_LANES * KN_LANES};
+}
+
+// kn_norm in two steps, for finite legs that are not both 0; with any other legs both versions leave a partial that is NaN.
+KN_IN KnLegs kn_legs(const KnRow* r, u32 i) {
+  KnV x = __builtin_elementwise_abs(r->xp - kn_v_load(r->x + i));
+  KnV y = __builtin_elementwise_abs(r->yp - kn_v_load(r->y + i));
+  KnV hi = kn_v_pick(x > y, x, y), ratio = kn_v_pick(x < y, x, y) / hi;
+  return (KnLegs){hi, r->one + ratio * ratio};
+}
+KN_IN void kn_distance(const KnRow* r, u32 i, KnLegs legs) {
+  kn_v_save(r->pd + i, legs.hi * __builtin_elementwise_sqrt(legs.square));
+}
+
+KN_IN void kn_distances(const KnRow* r) {
+  for (u32 i = 0; i < r->end; i += KN_LANES) kn_distance(r, i, kn_legs(r, i));
+  r->pd[r->p] = 1.0;
+}
+
+KN_IN KnQuotients kn_quotients(const KnRow* r, u32 i, int hessian) {
+  KnV d = kn_v_load(r->pd + i);
+  KnQuotients q = {kn_v_lens(r->len + i) / d};
+  if (hessian) q.cube = r->one / (d * d * d);
+  return q;
+}
+
+#if KN_LANES == 2
+KN_IN void kn_add_pairs(KnSums* t, KnV px, KnV py, double* xy) {
+  Kn2 first = {px[0], py[0]}, second = {px[1], py[1]};
+  kn_2_save(xy, first); kn_2_save(xy + 2, second);
+  t->g = t->g + first; t->g = t->g + second;
+}
+KN_IN void kn_add_terms(KnSums* t, KnV xx, KnV xy, KnV yx, KnV yy) {
+  for (int j = 0; j < 2; j++) {
+    t->h[0] = t->h[0] + (Kn2){xx[j], xy[j]};
+    t->h[1] = t->h[1] + (Kn2){yx[j], yy[j]};
   }
-  kn_2_save(sums, s); kn_4_save(hs, h);
-  return end;
 }
-KN_KERNEL u32 kn_4_refresh(Kn* k, u32 p, double* sums, double* hs) { return kn_4_partials(k, p, sums, hs, 0); }
-KN_KERNEL u32 kn_4_refresh_ahead(Kn* k, u32 p, double* sums, double* hs) { return kn_4_partials(k, p, sums, hs, 1); }
+#else
+KN_IN void kn_add_pairs(KnSums* t, KnV px, KnV py, double* xy) {
+  KnV even = __builtin_shufflevector(px, py, 0, 4, 2, 6), odd = __builtin_shufflevector(px, py, 1, 5, 3, 7);
+  KnV lo = __builtin_shufflevector(even, odd, 0, 1, 4, 5), hi = __builtin_shufflevector(even, odd, 2, 3, 6, 7);
+  kn_v_save(xy, lo); kn_v_save(xy + 4, hi);
+  t->g = t->g + __builtin_shufflevector(lo, lo, 0, 1); t->g = t->g + __builtin_shufflevector(lo, lo, 2, 3);
+  t->g = t->g + __builtin_shufflevector(hi, hi, 0, 1); t->g = t->g + __builtin_shufflevector(hi, hi, 2, 3);
+}
+KN_IN void kn_add_terms(KnSums* t, KnV xx, KnV xy, KnV yx, KnV yy) {
+  KnV xeven = __builtin_shufflevector(xx, xy, 0, 4, 2, 6), xodd = __builtin_shufflevector(xx, xy, 1, 5, 3, 7);
+  KnV yeven = __builtin_shufflevector(yx, yy, 0, 4, 2, 6), yodd = __builtin_shufflevector(yx, yy, 1, 5, 3, 7);
+  t->h[0] = t->h[0] + __builtin_shufflevector(xeven, yeven, 0, 1, 4, 5);
+  t->h[0] = t->h[0] + __builtin_shufflevector(xodd, yodd, 0, 1, 4, 5);
+  t->h[0] = t->h[0] + __builtin_shufflevector(xeven, yeven, 2, 3, 6, 7);
+  t->h[0] = t->h[0] + __builtin_shufflevector(xodd, yodd, 2, 3, 6, 7);
+}
+#endif
 
-KN_KERNEL u32 kn_4_hessian(const Kn* k, u32 p, double* hs) {
-  size_t row = KN_AT(k, p, 0);
-  const double *x = k->x, *y = k->y, *ck = k->ck + row, *pd = k->pd + row;
-  const u32* len = k->len + row;
-  Kn4 xp = (Kn4){} + x[p], yp = (Kn4){} + y[p], one = kn_4_one(), h = {0.0};
-  u32 i = 0;
-  for (; i + 4 <= k->n; i += 4)
-    h = kn_4_hessian_add(h, xp - kn_4_load(x + i), yp - kn_4_load(y + i), kn_4_load(pd + i), kn_4_lens(len + i), kn_4_load(ck + i), one);
-  kn_4_save(hs, h);
-  return i;
+KN_IN KnGroup kn_group(const KnRow* r, u32 i) {
+  return (KnGroup){r->xp - kn_v_load(r->x + i), r->yp - kn_v_load(r->y + i), kn_v_load(r->ck + i)};
 }
+KN_IN void kn_add_partials(KnSums* t, KnGroup g, KnV ratio, double* xy) {
+  kn_add_pairs(t, g.c * (g.dx - ratio * g.dx), g.c * (g.dy - ratio * g.dy), xy);
+}
+KN_IN void kn_add_hessian(KnSums* t, const KnRow* r, u32 i, KnGroup g, KnV cube) {
+  KnV d = kn_v_load(r->pd + i), l = kn_v_lens(r->len + i), d2 = d * d, cl = g.c * l;
+  KnV xx = g.c * (r->one + (l * (g.dx * g.dx - d2)) * cube), yy = g.c * (r->one + (l * (g.dy * g.dy - d2)) * cube);
+  kn_add_terms(t, xx, ((cl * g.dx) * g.dy) * cube, ((cl * g.dy) * g.dx) * cube, yy);
+}
+
+typedef struct { KnLegs legs; KnQuotients quotients; } KnStages;
+
+// The stages in front of a sum: the divisions of group `next` and, in the deep pipeline, the distances of the group after
+// it and the legs of the one after that.
+KN_IN void kn_advance(KnStages* s, const KnRow* r, u32 next, int hessian) {
+  u32 measured = next + KN_LANES, entered = measured + KN_LANES;
+  if (next < r->end) s->quotients = kn_quotients(r, next, hessian);
+  if (!KN_DEEP) return;
+  if (measured < r->end) kn_distance(r, measured, s->legs);
+  if (r->p - measured < KN_LANES) r->pd[r->p] = 1.0;
+  if (entered < r->end) s->legs = kn_legs(r, entered);
+}
+
+// Row p's distances and, over the columns in whole lane groups, its partials with their sums, its Hessian, or both; answers
+// the first column left. Each stage works a group in front of the next, so that no sum waits for a division. The deep
+// pipeline starts two groups before the row, at columns that wrap around past its end.
+KN_IN u32 kn_v_row(const Kn* k, u32 p, double* sums, double* hs, int partials, int hessian) {
+  KnRow r = kn_row(k, p);
+  KnStages s = {{{0.0}}};
+  KnSums t = {{0.0}};
+  if (!KN_DEEP) kn_distances(&r);
+  for (u32 next = KN_DEEP ? 0u - 2 * KN_LANES : 0; next != KN_LANES; next += KN_LANES) kn_advance(&s, &r, next, hessian);
+  for (u32 i = 0; i < r.end; i += KN_LANES) {
+    KnQuotients q = s.quotients;
+    kn_advance(&s, &r, i + KN_LANES, hessian);
+    KnGroup g = kn_group(&r, i);
+    if (partials) kn_add_partials(&t, g, q.ratio, r.xy + 2 * i);
+    if (hessian) kn_add_hessian(&t, &r, i, g, q.cube);
+  }
+  kn_2_save(sums, t.g); memcpy(hs, t.h, sizeof t.h);
+  return r.end;
+}
+KN_KERNEL u32 kn_v_refresh(const Kn* k, u32 p, double* sums, double* hs) { return kn_v_row(k, p, sums, hs, 1, 0); }
+KN_KERNEL u32 kn_v_refresh_ahead(const Kn* k, u32 p, double* sums, double* hs) { return kn_v_row(k, p, sums, hs, 1, 1); }
+KN_KERNEL u32 kn_v_hessian(const Kn* k, u32 p, double* sums, double* hs) { return kn_v_row(k, p, sums, hs, 0, 1); }
 
 // Where the scalar pairs take over from a vector pass: its end, or column 0 with fresh sums after one that is not finite.
 static u32 kn_resume(u32 end, double* sums, double* hs) {
@@ -154,15 +212,15 @@ static u32 kn_resume(u32 end, double* sums, double* hs) {
   return 0;
 }
 
-KN_IN void kn_hessian_row(const Kn* k, u32 p, double* hs) {
-  double unused[2] = {0.0, 0.0};
-  for (u32 i = kn_resume(kn_4_hessian(k, p, hs), unused, hs); i < k->n; i++)
+KN_IN void kn_hessian_row(Kn* k, u32 p, double* hs) {
+  double unused[2];
+  for (u32 i = kn_resume(kn_v_hessian(k, p, unused, hs), unused, hs); i < k->n; i++)
     if (i != p) kn_hessian_pair(k, p, i, hs);
 }
 
 KN_IN double kn_refresh_row(Kn* k, u32 p, double* hs, int ahead) {
   double s[2];
-  u32 end = ahead ? kn_4_refresh_ahead(k, p, s, hs) : kn_4_refresh(k, p, s, hs);
+  u32 end = ahead ? kn_v_refresh_ahead(k, p, s, hs) : kn_v_refresh(k, p, s, hs);
   k->xy[2 * KN_AT(k, p, p)] = 0.0; k->xy[2 * KN_AT(k, p, p) + 1] = 0.0;
   for (u32 i = kn_resume(end, s, hs); i < k->n; i++) {
     if (i == p) continue;
@@ -173,13 +231,15 @@ KN_IN double kn_refresh_row(Kn* k, u32 p, double* hs, int ahead) {
   return kn_norm(s[0], s[1]);
 }
 
-// A sum of squares from 2^-900 to just under the square of `delta` belongs to a norm under it.
-KN_IN void kn_contend(Kn2 g, u32 u, u32* p, double* delta) {
+// A sum of squares from 2^-900 to just under the square of `top` belongs to a norm under it.
+typedef struct { double top, bar; u32 at; } KnTop;
+KN_IN double kn_bar(double top) { return top < 0x1p450 ? top * top * 0.99999999999 : 0.0; }
+KN_IN void kn_contend(Kn2 g, u32 u, KnTop* t) {
   Kn2 square = g * g;
-  double sum = square[0] + square[1], bar = *delta < 0x1p450 ? *delta * *delta * 0.99999999999 : 0.0;
-  if (sum >= 0x1p-900 && sum < bar) return;
+  double sum = square[0] + square[1];
+  if (__builtin_expect(sum >= 0x1p-900 && sum < t->bar, 1)) return;
   double d = kn_norm(g[0], g[1]);
-  if (d > *delta) { *p = u; *delta = d; }
+  if (d > t->top) *t = (KnTop){d, kn_bar(d), u};
 }
 
 // The gradients of rows u.. from their partials, `rows` add chains side by side.
@@ -193,11 +253,13 @@ KN_IN void kn_sum_rows(Kn* k, u32 u, u32 rows) {
 }
 
 KN_KERNEL u32 kn_pick(Kn* k, double* delta) {
-  u32 best = 0, u = 0;
+  u32 u = 0;
+  KnTop t = {*delta, kn_bar(*delta), 0};
   for (; u + 8 <= k->n; u += 8) kn_sum_rows(k, u, 8);
   for (; u < k->n; u++) kn_sum_rows(k, u, 1);
-  for (u = 0; u < k->n; u++) kn_contend(kn_2_load(k->g + 2 * u), u, &best, delta);
-  return best;
+  for (u = 0; u < k->n; u++) kn_contend(kn_2_load(k->g + 2 * u), u, &t);
+  *delta = t.top;
+  return t.at;
 }
 
 KN_KERNEL void kn_outgoing(Kn* k, u32 p) {
@@ -208,17 +270,18 @@ KN_KERNEL void kn_outgoing(Kn* k, u32 p) {
 
 // Row p's mirrors into column p, the gradients they move and the next vertex to move.
 KN_KERNEL u32 kn_settle(Kn* k, u32 p, double* delta) {
-  u32 n = k->n, next = p;
+  u32 n = k->n;
+  KnTop t = {*delta, kn_bar(*delta), p};
   size_t row = KN_AT(k, p, 0);
-  const double *q = k->q, *pd = k->pd + row, *xy = k->xy + 2 * row;
-  double *g = k->g, *to = k->xy + 2 * p, *to_pd = k->pd + p, top = *delta;
-  for (u32 i = 0; i < n; i++, to += 2 * (size_t)n, to_pd += n) {
+  const double *q = k->q, *xy = k->xy + 2 * row;
+  double *g = k->g, *to = k->xy + 2 * p;
+  for (u32 i = 0; i < n; i++, to += 2 * (size_t)n) {
     Kn2 mirror = 0.0 - kn_2_load(xy + 2 * i), moved = kn_2_load(g + 2 * i) + (mirror - kn_2_load(q + 2 * i));
-    kn_2_save(to, mirror); *to_pd = pd[i]; kn_2_save(g + 2 * i, moved);
-    kn_contend(moved, i, &next, &top);
+    kn_2_save(to, mirror); kn_2_save(g + 2 * i, moved);
+    kn_contend(moved, i, &t);
   }
-  *delta = top;
-  return next;
+  *delta = t.top;
+  return t.at;
 }
 
 static void kn_newton(Kn* k, u32 p, const double* hs) {
@@ -312,7 +375,7 @@ __attribute__((target("avx2"))) static void kn_layout_avx2(Kn* k) { kn_layout(k)
 static void kn_solve(Kn* k) {
   size_t nn = (size_t)k->n * k->n + 1;
   k->xy = io_mem(calloc(nn, 16));
-  k->pd = io_mem(calloc(nn, 8));
+  k->pd = io_mem(calloc((size_t)k->n + 1, 8));
   k->ck = io_mem(calloc(nn, 8));
   k->len = io_mem(calloc(nn, 4));
   k->g = io_mem(calloc(4 * (size_t)k->n + 1, 8));
