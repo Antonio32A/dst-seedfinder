@@ -22,7 +22,23 @@ export interface Chunk {
     timings: SearchTimings | null;
     hits: SearchHit[];
     finished: boolean;
+    /** Part of a chunk whose instance ran out of memory: too small to size the next chunks by. */
+    retried: boolean;
 }
+
+const newChunk = (position: number, from: number, to: number, retried: boolean): Chunk => ({
+    position,
+    from,
+    to,
+    scanned: 0,
+    prefiltered: 0,
+    generated: 0,
+    seeds: null,
+    timings: null,
+    hits: [],
+    finished: false,
+    retried
+});
 
 /**
  * Seeds are decided up to the first unfinished chunk's progress; the search is done once that decided prefix holds
@@ -31,6 +47,8 @@ export interface Chunk {
  */
 export class LocalScan {
     private readonly chunks: Chunk[] = [];
+    private readonly retries: Chunk[] = [];
+    private readonly unchecked: number[] = [];
     private claimed = 0;
     private chunkSize = FIRST_CHUNK;
     private finishedSeeds = 0;
@@ -43,21 +61,12 @@ export class LocalScan {
     }
 
     claim(): Chunk | null {
+        const retry = this.retries.shift();
+        if (retry) return retry;
         if (this.claimed >= SEED_SPACE) return null;
         const from = (this.startSeed + this.claimed) % SEED_SPACE;
         const size = Math.min(this.chunkSize, SEED_SPACE - this.claimed, SEED_SPACE - from);
-        const chunk: Chunk = {
-            position: this.claimed,
-            from,
-            to: from + size - 1,
-            scanned: 0,
-            prefiltered: 0,
-            generated: 0,
-            seeds: null,
-            timings: null,
-            hits: [],
-            finished: false
-        };
+        const chunk = newChunk(this.claimed, from, from + size - 1, false);
         this.chunks.push(chunk);
         this.claimed += size;
         return chunk;
@@ -67,11 +76,42 @@ export class LocalScan {
         chunk.scanned = scanned;
         chunk.prefiltered = Math.max(chunk.prefiltered, scanned);
         chunk.finished = true;
-        if (scanned <= 0 || elapsedMs <= 0) return;
+        if (chunk.retried || scanned <= 0 || elapsedMs <= 0) return;
         this.finishedSeeds += scanned;
         this.finishedMs += elapsedMs;
         const fitted = Math.round((this.finishedSeeds * TARGET_CHUNK_MS) / this.finishedMs);
         this.chunkSize = Math.max(MIN_CHUNK, Math.min(fitted, scanned * MAX_GROWTH, MAX_CHUNK));
+    }
+
+    /**
+     * Takes back a chunk whose instance ran out of memory. The seeds it decided stay, the others are claimed again in
+     * halves, until the seed that doesn't fit is alone: that one is left unchecked.
+     */
+    outOfMemory(chunk: Chunk): void {
+        const { position, from, to, scanned } = chunk;
+        if (from === to) {
+            this.unchecked.push(from);
+            this.finish(chunk, 1, 0);
+            return;
+        }
+        const next = from + scanned;
+        const middle = next + Math.floor((to - next) / 2);
+        const halves = [[next, middle], [middle + 1, to]]
+            .filter(([first, last]) => first <= last)
+            .map(([first, last]) => newChunk(position + first - from, first, last, true));
+        const decided: Chunk = {
+            ...chunk,
+            to: next - 1,
+            prefiltered: scanned,
+            hits: chunk.hits.filter(({ seed }) => seed < next),
+            finished: true
+        };
+        this.chunks.splice(this.chunks.indexOf(chunk), 1, ...(scanned > 0 ? [decided] : []), ...halves);
+        this.retries.push(...halves);
+    }
+
+    uncheckedSeeds(): number[] {
+        return this.unchecked;
     }
 
     counts(): SpeedCounts {
@@ -129,9 +169,13 @@ export class LocalScan {
 
     private position(scanned: number): Omit<SearchOutput, "hits" | "stopped"> {
         const seeds = this.seedCounts(scanned);
+        const unchecked = this.unchecked
+            .filter((seed) => (seed - this.startSeed + SEED_SPACE) % SEED_SPACE < scanned)
+            .sort((a, b) => a - b);
         return {
             ...scanPosition(this.startSeed, scanned),
-            ...(seeds ? { candidates: seeds.candidates, skipped: seeds.skipped } : {})
+            ...(seeds ? { candidates: seeds.candidates, skipped: seeds.skipped } : {}),
+            ...(unchecked.length > 0 ? { unchecked } : {})
         };
     }
 

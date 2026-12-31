@@ -180,6 +180,8 @@ export interface SearchOutput {
     /** The scanned seeds that pass the set piece rules, and those of them a faster mode dropped. Only with `--mode`. */
     candidates?: number;
     skipped?: number;
+    /** The scanned seeds whose worlds didn't fit into the browser's memory. */
+    unchecked?: number[];
     timings?: SearchTimings;
 }
 

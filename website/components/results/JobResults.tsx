@@ -184,7 +184,7 @@ const HitRow = memo(function HitRow({ hit, platform, config, showOption, onCopy 
 });
 
 function ScanSummary({ search }: { search: SearchOutput }) {
-    const { hits, scanned, skipped, stopped } = search;
+    const { hits, scanned, skipped, unchecked = [], stopped } = search;
     const range = scannedRange(search);
     return (
             <div className="results__summary">
@@ -200,6 +200,12 @@ function ScanSummary({ search }: { search: SearchOutput }) {
                 )}
                 {skipped !== undefined && skipped > 0 &&
                         <p>Skipped {skippedSeeds(skipped)} early to search faster, some of them could match</p>}
+                {unchecked.length > 0 && (
+                        <p>
+                            Couldn't check {plural(unchecked.length, "seed")}, their worlds need more memory than the
+                            browser has: {unchecked.join(", ")}
+                        </p>
+                )}
             </div>
     );
 }

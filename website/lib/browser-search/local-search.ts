@@ -25,6 +25,12 @@ export const DEFAULT_SEARCH_TARGET: SearchTarget = "browser";
 
 const UPDATE_MS = 200;
 
+/** With more seeds than this left unchecked, the browser is short of memory, not the worlds oversized. */
+const MAX_UNCHECKED = 100;
+
+/** The runtime's error for a heap it can't grow, which it only reports once the search runs. */
+const HEAP_FULL = /^bend: out of memory/;
+
 export interface LocalRun {
     module: WebAssembly.Module;
     from: number;
@@ -199,6 +205,11 @@ export function startLocalSearch(request: LocalSearchRequest, onChange: (state: 
         const kind = exitKind(code, slot.summary, slot.configError);
         const exit = { code, error: crash };
         if (kind === "config-error") return fail(slot, { error: `The search couldn't run: ${slot.configError}`, event: null, exit });
+        if (kind === "crash" && HEAP_FULL.test(slot.lastError ?? "") && scan.uncheckedSeeds().length < MAX_UNCHECKED) {
+            scan.outOfMemory(chunk);
+            if (scan.stopReason() !== null) return end("done");
+            return assign(slot);
+        }
         if (kind === "crash" || slot.summary === null) {
             const error = `The seedfinder stopped unexpectedly: ${crash ?? slot.lastError ?? `exit ${code}`}`;
             return fail(slot, { error, event: null, exit });
