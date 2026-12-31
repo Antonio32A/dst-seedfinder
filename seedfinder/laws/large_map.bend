@@ -12,11 +12,18 @@ law far_point_survives_shuffle:
 def far_point_survives_shuffle():
   {==}
 
-# The blend scratch of a 1210 x 1210 map: five maps, four bit planes, the kernel and the tile table.
+# The blend array of a 1210 x 1210 map: three maps, four bit planes, the kernel and the tile table.
 law large_blend_fits_a_flat_block:
-  {Grid.depth_for(25n, 7570000, 0n, 1) == 23n : Nat}
+  {Grid.depth(4640000) == 23n : Nat}
 
 def large_blend_fits_a_flat_block():
+  {==}
+
+# The same for the windows forest of 2570352, which tries a map of 8440 x 8440.
+law largest_blend_fits_a_flat_block:
+  {Grid.depth(222700000) == 28n : Nat}
+
+def largest_blend_fits_a_flat_block():
   {==}
 
 def last_word(got: Array<U32> & U32) -> U32:

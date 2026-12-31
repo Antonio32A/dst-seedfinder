@@ -28,19 +28,61 @@ def cell(+tile: U32, +flags: U32) -> U32:
 def index(+x: U32, +y: U32, +width: U32) -> U32:
   (y * width + x : U32)
 
-def alloc_24(fits: Bool, +fill: U32) -> Array<U32>:
+def alloc_30(fits: Bool, +fill: U32) -> Array<U32>:
+  match fits:
+    case True{}:
+      [fill : U32^30n]
+    case False{}:
+      [fill : U32^31n]
+
+def alloc_29(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
+  match fits:
+    case True{}:
+      [fill : U32^29n]
+    case False{}:
+      alloc_30(Nat.is_le(d, 30n), fill)
+
+def alloc_28(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
+  match fits:
+    case True{}:
+      [fill : U32^28n]
+    case False{}:
+      alloc_29(Nat.is_le(d, 29n), d, fill)
+
+def alloc_27(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
+  match fits:
+    case True{}:
+      [fill : U32^27n]
+    case False{}:
+      alloc_28(Nat.is_le(d, 28n), d, fill)
+
+def alloc_26(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
+  match fits:
+    case True{}:
+      [fill : U32^26n]
+    case False{}:
+      alloc_27(Nat.is_le(d, 27n), d, fill)
+
+def alloc_25(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
+  match fits:
+    case True{}:
+      [fill : U32^25n]
+    case False{}:
+      alloc_26(Nat.is_le(d, 26n), d, fill)
+
+def alloc_24(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
   match fits:
     case True{}:
       [fill : U32^24n]
     case False{}:
-      [fill : U32^25n]
+      alloc_25(Nat.is_le(d, 25n), d, fill)
 
 def alloc_23(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
   match fits:
     case True{}:
       [fill : U32^23n]
     case False{}:
-      alloc_24(Nat.is_le(d, 24n), fill)
+      alloc_24(Nat.is_le(d, 24n), d, fill)
 
 def alloc_22(fits: Bool, +d: Nat, +fill: U32) -> Array<U32>:
   match fits:
@@ -96,9 +138,13 @@ def depth_for(n: Nat, +count: U32, +d: Nat, +size: U32) -> Nat:
     case 1n+p:
       depth_for(p, count, Bool.pick(Nat, (size >= count : U32), d, 1n+d), (size * 2 : U32))
 
+# The least depth that holds `count` slots. Its limit, 31, is the ocean blend's on a map 26200 tiles wide.
+def depth(+count: U32) -> Nat:
+  depth_for(31n, count, 0n, 1)
+
 # A width x height map with every cell set to `fill`.
 def new(+width: U32, +height: U32, +fill: U32) -> Grid:
-  Grid{alloc(depth_for(25n, (width * height : U32), 0n, 1), fill), width, height}
+  Grid{alloc(depth((width * height : U32)), fill), width, height}
 
 def got_cell(got: Array<U32> & U32, +width: U32, +height: U32) -> Grid & U32:
   (cells, +v) = got
@@ -135,7 +181,7 @@ def copied(g: Grid) -> Grid & Grid:
   match g:
     case Grid{cells, +width, +height}:
       +n = (width * height : U32)
-      copied_of(copy_loop(U32.to_nat(n), cells[0], 0, alloc(depth_for(25n, n, 0n, 1), 0)), width, height)
+      copied_of(copy_loop(U32.to_nat(n), cells[0], 0, alloc(depth(n), 0)), width, height)
 
 def size(g: Grid) -> Grid & U32:
   match g:

@@ -19,8 +19,10 @@ import ./convert_fills.bend as ConvertFills
 # map adds exactly nothing. The levels compare as doubles: (double)float is exact, the edge falloff is a multiple of
 # 1/4, so every product is exact.
 #
-# The blend array holds, N = w * h cells each: the cm, g and el results, one map's source and pass buffer, then
-# the block planes, the kernel, a tile -> level table and a zero cell.
+# The blend array holds, N = w * h cells each: the g and el results and the pass buffer, then the block planes, the
+# kernel, a tile -> level table and a zero cell. A map's source is written where its result goes: the vertical pass
+# reads the pass buffer alone, and writes every block with a nonzero source. The cm map is made in g's place and moved
+# to an array of its own, as one block for all five would take twice the memory on a map thousands of tiles wide.
 
 type Level is Data:
   Level{tile: U32, bits: U32}
@@ -53,20 +55,14 @@ def cm_levels() -> Levels:
 def g_levels() -> Levels:
   Levels{[Level{OceanConvertData.g_level_tile(), f32_bits_of(OceanConvertData.g_level_value())}], f32_bits_of(OceanConvertData.g_default())}
 
-def cm_base(+n: U32) -> U32:
+def g_base(+n: U32) -> U32:
   0
 
-def g_base(+n: U32) -> U32:
+def el_base(+n: U32) -> U32:
   n
 
-def el_base(+n: U32) -> U32:
-  (2 * n : U32)
-
-def src_base(+n: U32) -> U32:
-  (3 * n : U32)
-
 def tmp_base(+n: U32) -> U32:
-  (4 * n : U32)
+  (2 * n : U32)
 
 def zero_go(n: Nat, a: Array<U32>, +i: U32) -> Array<U32>:
   match n:
@@ -294,7 +290,7 @@ def blocks(o: Array<U32>, +kind: U32, +t: Taps, +b: Blur, +mask: U32) -> Array<U
       blocks_par(fork_depth(), Array.fork(U32, o), kind, t, b, mask, 0, h)
 
 def plane_at(+n: U32, +g: ConvertPlane.Geo, +k: U32) -> U32:
-  (5 * n + ConvertPlane.base(g, k) : U32)
+  (3 * n + ConvertPlane.base(g, k) : U32)
 
 def kernel_base(+n: U32, +g: ConvertPlane.Geo) -> U32:
   plane_at(n, g, 4)
@@ -317,11 +313,11 @@ def blurred(got: Array<U32> & Array<U32>, +w: U32, +h: U32, +out: U32, +t: Taps)
   (cells, o) = got
   +n = (w * h : U32)
   +g = ConvertPlane.geo(w, h)
-  +b = {Blur{w, h, ConvertPlane.words_of(w), src_base(n), tmp_base(n), out, kernel_base(n, g), zero_slot(n, g)} : Blur}
+  +b = {Blur{w, h, ConvertPlane.words_of(w), out, tmp_base(n), out, kernel_base(n, g), zero_slot(n, g)} : Blur}
   +z = plane_at(n, g, 0)
   +mh = plane_at(n, g, 1)
   +mv = plane_at(n, g, 2)
-  spread = ConvertPlane.word_spread(ConvertPlane.nonzero(o, g, z, src_base(n)), g, mh, z)
+  spread = ConvertPlane.word_spread(ConvertPlane.nonzero(o, g, z, out), g, mh, z)
   reached = ConvertPlane.vspread(spread, g, mv, mh, plane_at(n, g, 3), half())
   (cells, blocks(blocks(blocks(reached, 0, t, b, mh), 1, t, b, mv), 2, t, b, mh))
 
@@ -332,27 +328,37 @@ def blend_map(got: Array<U32> & Array<U32>, +w: U32, +h: U32, +l: Levels, +out: 
   +n = (w * h : U32)
   +g = ConvertPlane.geo(w, h)
   +lut = lut_base(n, g)
-  blurred(source_go(U32.to_nat(n), (cells, lut_fill(o, lut, l)), 0, src_base(n), lut), w, h, out, taps())
+  blurred(source_go(U32.to_nat(n), (cells, lut_fill(o, lut, l)), 0, out, lut), w, h, out, taps())
 
 def blank(+size: U32) -> Array<U32>:
-  Grid.alloc(Grid.depth_for(25n, size, 0n, 1), 0)
+  Grid.alloc(Grid.depth(size), 0)
 
-def maps_done(got: Array<U32> & Array<U32>, +w: U32, +h: U32) -> Grid.Grid & Array<U32>:
+# The three blended maps of do_blend as F32 bits: cm (OCEAN_BRINEPOOL) from 0 in its own array, in the blend array g
+# (OCEAN_HAZARDOUS) from g_base and el (ellevels) from el_base.
+type Maps is Type:
+  Maps{cm: Array<U32>, o: Array<U32>}
+
+def maps_done(got: Array<U32> & Array<U32>, cm: Array<U32>, +w: U32, +h: U32) -> Grid.Grid & Maps:
   (cells, o) = got
-  (Grid.Grid{cells, w, h}, o)
+  (Grid.Grid{cells, w, h}, Maps{cm, o})
 
-# The three blended maps of do_blend in call order (cm: OCEAN_BRINEPOOL, g: OCEAN_HAZARDOUS, el: ellevels), as F32
-# bits in one array: cm from 0, g from N, el from 2N (then one map's source and pass buffer, planes, the kernel and
-# a tile -> level table and a zero cell).
-def maps(g: Grid.Grid) -> Grid.Grid & Array<U32>:
+def after_cm(got: Array<U32> & Array<U32>, cells: Array<U32>, +w: U32, +h: U32) -> Grid.Grid & Maps:
+  (o, cm) = got
+  +n = (w * h : U32)
+  maps_done(blend_map(blend_map((cells, o), w, h, g_levels(), g_base(n)), w, h, el_levels(), el_base(n)), cm, w, h)
+
+def cm_moved(got: Array<U32> & Array<U32>, +w: U32, +h: U32) -> Grid.Grid & Maps:
+  (cells, o) = got
+  +n = (w * h : U32)
+  after_cm(Grid.copy_loop(U32.to_nat(n), o[g_base(n)], 0, blank(n)), cells, w, h)
+
+def maps(g: Grid.Grid) -> Grid.Grid & Maps:
   match g:
     case Grid.Grid{cells, +w, +h}:
       +n = (w * h : U32)
       +geo = ConvertPlane.geo(w, h)
       o = put_kernel(U32.to_nat(OceanConvertData.kernel_size()), blank((zero_slot(n, geo) + 1 : U32)), kernel_base(n, geo), 0)
-      cm = blend_map((cells, o), w, h, cm_levels(), cm_base(n))
-      gm = blend_map(cm, w, h, g_levels(), g_base(n))
-      maps_done(blend_map(gm, w, h, el_levels(), el_base(n)), w, h)
+      cm_moved(blend_map((cells, o), w, h, cm_levels(), g_base(n)), w, h)
 
 def is_sea(+tile: U32) -> Bool:
   TileGroups.is_ocean(tile) || U32.is_eq(tile, Enums.tile_impassable())
@@ -369,6 +375,29 @@ def hash_go(n: Nat, got: Array<U32> & U32, +i: U32, +acc: Grid.Hash) -> Array<U3
 # FNV-1a 64 over the F32 bits of the n cells from `base` on (the oracle's `oblend` hash).
 def map_hash(o: Array<U32>, +base: U32, +n: U32) -> Array<U32> & Grid.Hash:
   hash_go(U32.to_nat(n), o[base], base, Grid.fnv_offset())
+
+def cm_hashed(got: Array<U32> & Grid.Hash, o: Array<U32>) -> Maps & Grid.Hash:
+  (cm, +h) = got
+  (Maps{cm, o}, h)
+
+def cm_hash(m: Maps, +n: U32) -> Maps & Grid.Hash:
+  match m:
+    case Maps{cm, o}:
+      cm_hashed(map_hash(cm, 0, n), o)
+
+def o_hashed(got: Array<U32> & Grid.Hash, cm: Array<U32>) -> Maps & Grid.Hash:
+  (o, +h) = got
+  (Maps{cm, o}, h)
+
+def g_hash(m: Maps, +n: U32) -> Maps & Grid.Hash:
+  match m:
+    case Maps{cm, o}:
+      o_hashed(map_hash(o, g_base(n), n), cm)
+
+def el_hash(m: Maps, +n: U32) -> Maps & Grid.Hash:
+  match m:
+    case Maps{cm, o}:
+      o_hashed(map_hash(o, el_base(n), n), cm)
 
 def smallest_above(+t: F64Repr.F64) -> F32:
   +r = F64Repr.to_f32_bits(t)
@@ -472,62 +501,65 @@ def spot_next(+s: Spot) -> Spot:
       +last = U32.is_eq((x + 1 : U32), w)
       Spot{(i + 1 : U32), Bool.pick(U32, last, 0, (x + 1 : U32)), Bool.pick(U32, last, (y + 1 : U32), y), w, h, n}
 
-def with_g(got: Array<U32> & U32, cells: Array<U32>, +v: U32, +el: F32, +cl: F32, +s: Spot, +r: Rule) -> Array<U32> & Array<U32>:
+type Route is Type:
+  Route{cells: Array<U32>, maps: Maps}
+
+def with_g(got: Array<U32> & U32, cells: Array<U32>, cm: Array<U32>, +v: U32, +el: F32, +cl: F32, +s: Spot, +r: Rule) -> Route:
   (o, +gl) = got
   match s:
     case Spot{+i, +x, +y, +w, +h, _}:
       cells[i] <- ConvertFills.set_tile(blended_tile(Grid.tile_of(v), el, cl, F32Ops.from_bits(gl), r, x, y, w, h), v)
-      (cells, o)
+      Route{cells, Maps{cm, o}}
 
-def with_cm(got: Array<U32> & U32, cells: Array<U32>, +v: U32, +el: F32, +s: Spot, +r: Rule) -> Array<U32> & Array<U32>:
-  (o, +cl) = got
+def with_cm(got: Array<U32> & U32, cells: Array<U32>, o: Array<U32>, +v: U32, +el: F32, +s: Spot, +r: Rule) -> Route:
+  (cm, +cl) = got
   match s:
     case Spot{+i, _, _, _, _, +n}:
-      with_g(o[(g_base(n) + i : U32)], cells, v, el, F32Ops.from_bits(cl), s, r)
+      with_g(o[(g_base(n) + i : U32)], cells, cm, v, el, F32Ops.from_bits(cl), s, r)
 
-def with_el(got: Array<U32> & U32, cells: Array<U32>, +v: U32, +s: Spot, +r: Rule) -> Array<U32> & Array<U32>:
+def with_el(got: Array<U32> & U32, cells: Array<U32>, cm: Array<U32>, +v: U32, +s: Spot, +r: Rule) -> Route:
   (o, +el) = got
   match s:
-    case Spot{+i, _, _, _, _, +n}:
-      with_cm(o[(cm_base(n) + i : U32)], cells, v, F32Ops.from_bits(el), s, r)
+    case Spot{+i, _, _, _, _, _}:
+      with_cm(cm[i], cells, o, v, F32Ops.from_bits(el), s, r)
 
-def cell_route(sea: Bool, cells: Array<U32>, o: Array<U32>, +v: U32, +s: Spot, +r: Rule) -> Array<U32> & Array<U32>:
+def cell_route(sea: Bool, cells: Array<U32>, m: Maps, +v: U32, +s: Spot, +r: Rule) -> Route:
   match sea:
     case True{}:
-      match s:
-        case Spot{+i, _, _, _, _, +n}:
-          with_el(o[(el_base(n) + i : U32)], cells, v, s, r)
+      match m s:
+        case Maps{cm, o} Spot{+i, _, _, _, _, +n}:
+          with_el(o[(el_base(n) + i : U32)], cells, cm, v, s, r)
     case False{}:
-      (cells, o)
+      Route{cells, m}
 
-def cell_read(got: Array<U32> & U32, o: Array<U32>, +s: Spot, +r: Rule) -> Array<U32> & Array<U32>:
+def cell_read(got: Array<U32> & U32, m: Maps, +s: Spot, +r: Rule) -> Route:
   (cells, +v) = got
-  cell_route(is_sea(Grid.tile_of(v)), cells, o, v, s, r)
+  cell_route(is_sea(Grid.tile_of(v)), cells, m, v, s, r)
 
-def apply_go(n: Nat, got: Array<U32> & Array<U32>, +s: Spot, +r: Rule) -> Array<U32> & Array<U32>:
+def apply_go(n: Nat, route: Route, +s: Spot, +r: Rule) -> Route:
   match n:
     case 0n:
-      got
+      route
     case 1n+p:
-      (cells, o) = got
-      match s:
-        case Spot{+i, _, _, _, _, _}:
-          apply_go(p, cell_read(cells[i], o, s, r), spot_next(s), r)
+      match route s:
+        case Route{cells, m} Spot{+i, _, _, _, _, _}:
+          apply_go(p, cell_read(cells[i], m, s, r), spot_next(s), r)
 
-def applied(got: Array<U32> & Array<U32>, +w: U32, +h: U32) -> Grid.Grid:
-  (cells, _) = got
-  Grid.Grid{cells, w, h}
+def applied(route: Route, +w: U32, +h: U32) -> Grid.Grid:
+  match route:
+    case Route{cells, _}:
+      Grid.Grid{cells, w, h}
 
 # The do_blend loop over the map with the three blended maps of `maps`.
-def apply(g: Grid.Grid, o: Array<U32>) -> Grid.Grid:
+def apply(g: Grid.Grid, m: Maps) -> Grid.Grid:
   match g:
     case Grid.Grid{cells, +w, +h}:
       +n = (w * h : U32)
-      applied(apply_go(U32.to_nat(n), (cells, o), Spot{0, 0, 0, w, h, n}, rule()), w, h)
+      applied(apply_go(U32.to_nat(n), Route{cells, m}, Spot{0, 0, 0, w, h, n}, rule()), w, h)
 
-def mapped(got: Grid.Grid & Array<U32>) -> Grid.Grid:
-  (g, o) = got
-  apply(g, o)
+def mapped(got: Grid.Grid & Maps) -> Grid.Grid:
+  (g, m) = got
+  apply(g, m)
 
 # do_blend: the three blended maps, then each ocean or IMPASSABLE tile's new tile.
 def blend(g: Grid.Grid) -> Grid.Grid:

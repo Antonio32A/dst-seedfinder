@@ -203,6 +203,15 @@ law disconnect_counts_the_cut_off_column:
 def disconnect_counts_the_cut_off_column():
   {==}
 
+def cell_after_detect(+i: U32) -> U32:
+  Pair.snd(Grid.Grid, U32, Grid.get(Pair.fst(Grid.Grid, U32, TileDisconnect.detect(walled_column(), 0, 0)), i))
+
+law disconnect_changes_only_the_cut_off_column:
+  {(cell_after_detect(0), cell_after_detect(2), cell_after_detect(3)) == (6, 1, Grid.cell(1, Grid.disconnected_flag())) : U32 & U32 & U32}
+
+def disconnect_changes_only_the_cut_off_column():
+  {==}
+
 law disconnect_fails_past_five_percent:
   {TileDisconnect.exceeds(9032, 425, 425) == True{} : Bool}
 

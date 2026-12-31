@@ -7,7 +7,8 @@
 #   wasm          seedfinder/main.bend  -> build/wasm/seedfinder.{wasm,mjs}, the website's (emcc on PATH, or EMCC)
 #   wasm-single   seedfinder/main.bend  -> build/wasm-single/seedfinder.{wasm,mjs}, the preview Worker's
 #                 Both are single-threaded with growable memory. They differ in the corpus an instance can fill:
-#                 BUILD_CORPUS_MB, by default 512 for wasm and 80 for wasm-single, which has to stay under 128 MB.
+#                 BUILD_CORPUS_MB, by default 3584 for wasm (what fits into WebAssembly's 4 GB) and 80 for wasm-single,
+#                 which has to stay under 128 MB.
 #   ENTRY [OUT]   any program
 # The compiler's JavaScriptCore heap is capped (BUILD_RAM) because JSC sizes it from physical RAM, and on a big machine
 # the build then outgrows its `ulimit -v` (BUILD_VLIMIT). BUILD_TIMEOUT bounds the build.
@@ -38,9 +39,9 @@ wasm | wasm-single)
     entry="$root/seedfinder/main.bend"
     out="$root/build/$1/seedfinder.wasm"
     flags=(--single-thread)
-    corpus_mb=512
+    corpus_mb=3584
     if [[ "$1" == wasm-single ]]; then corpus_mb=80; fi
-    export EMCC_CFLAGS="${EMCC_CFLAGS:-} -DBEND_CORPUS_MB=${BUILD_CORPUS_MB:-$corpus_mb}"
+    export EMCC_CFLAGS="${EMCC_CFLAGS:-} -DBEND_CORPUS_MB=${BUILD_CORPUS_MB:-$corpus_mb} -sMAXIMUM_MEMORY=4GB"
     ;;
 *)
     entry="$1"

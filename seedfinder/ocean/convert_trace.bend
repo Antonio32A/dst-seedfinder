@@ -46,21 +46,21 @@ def after_blend(got: Grid.Grid & String, rng: Pcg.Rng, +c: Ctx) -> List<&2, Stri
 def blend_line(+c: Ctx, +k: U32, +n: U32, +h: Grid.Hash) -> String:
   Canon.record("oblend", [Canon.field("a", ctx_a(c)), Canon.number("k", k), Canon.number("n", n), Canon.field("hash", OceanRows.hash_text(h))])
 
-def hashed_el(got: Array<U32> & Grid.Hash, g: Grid.Grid, rng: Pcg.Rng, +c: Ctx, +n: U32) -> List<&2, String>:
-  (o, +h) = got
-  blend_line(c, 2, n, h) <> after_blend(OceanRows.digest(ConvertBlend.apply(g, o), ctx_a(c), "blend", ctx_ctr(c)), rng, c)
+def hashed_el(got: ConvertBlend.Maps & Grid.Hash, g: Grid.Grid, rng: Pcg.Rng, +c: Ctx, +n: U32) -> List<&2, String>:
+  (m, +h) = got
+  blend_line(c, 2, n, h) <> after_blend(OceanRows.digest(ConvertBlend.apply(g, m), ctx_a(c), "blend", ctx_ctr(c)), rng, c)
 
-def hashed_g(got: Array<U32> & Grid.Hash, g: Grid.Grid, rng: Pcg.Rng, +c: Ctx, +n: U32) -> List<&2, String>:
-  (o, +h) = got
-  blend_line(c, 1, n, h) <> hashed_el(ConvertBlend.map_hash(o, ConvertBlend.el_base(n), n), g, rng, c, n)
+def hashed_g(got: ConvertBlend.Maps & Grid.Hash, g: Grid.Grid, rng: Pcg.Rng, +c: Ctx, +n: U32) -> List<&2, String>:
+  (m, +h) = got
+  blend_line(c, 1, n, h) <> hashed_el(ConvertBlend.el_hash(m, n), g, rng, c, n)
 
-def hashed_cm(got: Array<U32> & Grid.Hash, g: Grid.Grid, rng: Pcg.Rng, +c: Ctx, +n: U32) -> List<&2, String>:
-  (o, +h) = got
-  blend_line(c, 0, n, h) <> hashed_g(ConvertBlend.map_hash(o, ConvertBlend.g_base(n), n), g, rng, c, n)
+def hashed_cm(got: ConvertBlend.Maps & Grid.Hash, g: Grid.Grid, rng: Pcg.Rng, +c: Ctx, +n: U32) -> List<&2, String>:
+  (m, +h) = got
+  blend_line(c, 0, n, h) <> hashed_g(ConvertBlend.g_hash(m, n), g, rng, c, n)
 
-def mapped(got: Grid.Grid & Array<U32>, rng: Pcg.Rng, +c: Ctx, +n: U32) -> List<&2, String>:
-  (g, o) = got
-  hashed_cm(ConvertBlend.map_hash(o, ConvertBlend.cm_base(n), n), g, rng, c, n)
+def mapped(got: Grid.Grid & ConvertBlend.Maps, rng: Pcg.Rng, +c: Ctx, +n: U32) -> List<&2, String>:
+  (g, m) = got
+  hashed_cm(ConvertBlend.cm_hash(m, n), g, rng, c, n)
 
 # OceanConvert.blend is ConvertBlend.apply after ConvertBlend.maps; the trace hashes the maps in between.
 def noise_line(got: Grid.Grid & String, rng: Pcg.Rng, +c: Ctx, +n: U32) -> List<&2, String>:

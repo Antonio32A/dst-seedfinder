@@ -269,7 +269,7 @@ def results_size(+w: U32, +h: U32) -> U32:
   (ConvertPlane.size(ConvertPlane.geo(w, h)) * 7 : U32)
 
 def blank(+size: U32) -> Array<U32>:
-  Grid.alloc(Grid.depth_for(25n, size, 0n, 1), 0)
+  Grid.alloc(Grid.depth(size), 0)
 
 def water_axis(t: Array<U32>, +w: U32, +h: U32, +o: Offsets, +columns: Bool) -> Array<U32>:
   match o:

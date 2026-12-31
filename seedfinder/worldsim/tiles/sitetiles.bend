@@ -6,7 +6,8 @@ import ./world.bend as TileWorld
 # and y inner, with sqrtf((x - cx)^2 + (y - cy)^2) < radius and inside the polygon by the float winding number
 # (per row, over the edges spanning it: the others add nothing).
 # A tile is packed as x | y << 16, a run of tiles with one x and `count` consecutive y as x | y << 13 | count << 26
-# (a column of a radius 20 disk has at most 40 tiles, and no map is 8192 wide).
+# (a column of a radius 20 disk has at most 40 tiles). A run with a coordinate past 8191 is one tile, x | y << 15 under
+# two set bits, which no count reaches.
 
 def pack(+x: U32, +y: U32) -> U32:
   (x .|. (y << 16n) : U32)
@@ -20,14 +21,27 @@ def unpack_y(+p: U32) -> U32:
 def run_of(+x: U32, +y: U32, +count: U32) -> U32:
   (x .|. (y << 13n) .|. (count << 26n) : U32)
 
+def is_far(+x: U32, +y: U32) -> Bool:
+  ((x .|. y : U32) > 8191 : U32)
+
+def far_mark() -> U32:
+  3221225472
+
+def is_far_run(+run: U32) -> Bool:
+  (run >= far_mark() : U32)
+
+# The run of the one tile (x, y).
+def tile_run(+x: U32, +y: U32) -> U32:
+  Bool.pick(U32, is_far(x, y), (far_mark() .|. x .|. (y << 15n) : U32), run_of(x, y, 1))
+
 def run_x(+run: U32) -> U32:
-  (run .&. 8191 : U32)
+  Bool.pick(U32, is_far_run(run), (run .&. 32767 : U32), (run .&. 8191 : U32))
 
 def run_y(+run: U32) -> U32:
-  ((run >> 13n) .&. 8191 : U32)
+  Bool.pick(U32, is_far_run(run), ((run >> 15n) .&. 32767 : U32), ((run >> 13n) .&. 8191 : U32))
 
 def run_count(+run: U32) -> U32:
-  (run >> 26n : U32)
+  Bool.pick(U32, is_far_run(run), 1, (run >> 26n : U32))
 
 def is_left(+px: F32, +py: F32, +ax: F32, +ay: F32, +bx: F32, +by: F32) -> F32:
   ((bx - ax) * (py - ay) - (px - ax) * (by - ay) : F32)
@@ -134,9 +148,23 @@ def inside(close: Bool, +segs: List<&2, Seg>, +x: U32, +y: U32) -> Bool:
     case True{}:
       U32.is_ne(winding(segs, U32.to_f32(x), U32.to_f32(y), 0), 0)
 
+def tile_runs(n: Nat, +x: U32, +y: U32, acc: List<&2, U32>) -> List<&2, U32>:
+  match n:
+    case 0n:
+      acc
+    case 1n+p:
+      tile_runs(p, x, (y + 1 : U32), tile_run(x, y) <> acc)
+
+def close_by(far: Bool, +open: U32, +x: U32, +y: U32, acc: List<&2, U32>) -> List<&2, U32>:
+  match far:
+    case False{}:
+      add_if(U32.is_ne(open, 0), run_of(x, (y - open : U32), open), acc)
+    case True{}:
+      tile_runs(U32.to_nat(open), x, (y - open : U32), acc)
+
 # Closes the run of the `open` tiles before row y, if there are any.
 def close_run(+open: U32, +x: U32, +y: U32, acc: List<&2, U32>) -> List<&2, U32>:
-  add_if(U32.is_ne(open, 0), run_of(x, (y - open : U32), open), acc)
+  close_by(is_far(x, y), open, x, y, acc)
 
 def step_run(hit: Bool, +open: U32, +x: U32, +y: U32, acc: List<&2, U32>) -> U32 & List<&2, U32>:
   match hit:

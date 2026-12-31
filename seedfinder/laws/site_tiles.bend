@@ -34,10 +34,23 @@ def site_tiles_in_scan_order():
   {==}
 
 law largest_run_keeps_its_fields:
-  {(SiteTiles.run_x(SiteTiles.run_of(8191, 8191, 63)), SiteTiles.run_y(SiteTiles.run_of(8191, 8191, 63)), SiteTiles.run_count(SiteTiles.run_of(8191, 8191, 63)))
-    == (8191, 8191, 63) : U32 & U32 & U32}
+  {(SiteTiles.run_x(SiteTiles.run_of(8191, 8191, 40)), SiteTiles.run_y(SiteTiles.run_of(8191, 8191, 40)), SiteTiles.run_count(SiteTiles.run_of(8191, 8191, 40)))
+    == (8191, 8191, 40) : U32 & U32 & U32}
 
 def largest_run_keeps_its_fields():
+  {==}
+
+law far_tile_keeps_its_fields:
+  {(SiteTiles.run_x(SiteTiles.tile_run(8192, 5)), SiteTiles.run_y(SiteTiles.tile_run(8192, 5)), SiteTiles.run_y(SiteTiles.tile_run(5, 20379)), SiteTiles.run_count(SiteTiles.tile_run(5, 20379)))
+    == (8192, 5, 20379, 1) : U32 & U32 & U32 & U32}
+
+def far_tile_keeps_its_fields():
+  {==}
+
+law far_runs_split_into_tiles:
+  {SiteTiles.tiles_from(List.reverse(&2, U32, SiteTiles.close_run(3, 7, 8193, Nil{}))) == [SiteTiles.pack(7, 8190), SiteTiles.pack(7, 8191), SiteTiles.pack(7, 8192)] : List<&2, U32>}
+
+def far_runs_split_into_tiles():
   {==}
 
 def runs() -> List<&2, U32>:

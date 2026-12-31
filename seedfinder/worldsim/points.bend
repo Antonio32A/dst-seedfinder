@@ -577,7 +577,7 @@ def centre_of(runs: List<&2, U32>, +sx: U32, +sy: U32) -> List<&2, U32>:
     case Nil{}:
       Nil{}
     case Con{+run, rest}:
-      Bool.pick(List<&2, U32>, holds(run, sx, sy), [SiteTiles.run_of(sx, sy, 1)], centre_of(rest, sx, sy))
+      Bool.pick(List<&2, U32>, holds(run, sx, sy), [SiteTiles.tile_run(sx, sy)], centre_of(rest, sx, sy))
 
 def centre_in(+t: TileWorld.Site, +runs: List<&2, U32>) -> List<&2, U32>:
   match t:

@@ -52,25 +52,25 @@ def noise_step(+c: OceanState.Ctx, s: OceanState.Sea) -> OceanState.Sea:
     case OceanState.Sea{g, ids, +rng, +ents, +topo, +events}:
       OceanState.digest(c, noised(OceanConvert.noise(g, rng), ids, ents, topo, events), 2)
 
-def hashed(got: Array<U32> & Grid.Hash, +k: U32, +events: List<&2, OceanState.Ev>) -> Array<U32> & List<&2, OceanState.Ev>:
-  (o, +h) = got
-  (o, OceanState.EBlend{k, h} <> events)
+def hashed(got: ConvertBlend.Maps & Grid.Hash, +k: U32, +events: List<&2, OceanState.Ev>) -> ConvertBlend.Maps & List<&2, OceanState.Ev>:
+  (m, +h) = got
+  (m, OceanState.EBlend{k, h} <> events)
 
-def el_hashed(got: Array<U32> & List<&2, OceanState.Ev>, +n: U32) -> Array<U32> & List<&2, OceanState.Ev>:
-  (o, +events) = got
-  hashed(ConvertBlend.map_hash(o, ConvertBlend.el_base(n), n), 2, events)
+def el_hashed(got: ConvertBlend.Maps & List<&2, OceanState.Ev>, +n: U32) -> ConvertBlend.Maps & List<&2, OceanState.Ev>:
+  (m, +events) = got
+  hashed(ConvertBlend.el_hash(m, n), 2, events)
 
-def g_hashed(got: Array<U32> & List<&2, OceanState.Ev>, +n: U32) -> Array<U32> & List<&2, OceanState.Ev>:
-  (o, +events) = got
-  el_hashed(hashed(ConvertBlend.map_hash(o, ConvertBlend.g_base(n), n), 1, events), n)
+def g_hashed(got: ConvertBlend.Maps & List<&2, OceanState.Ev>, +n: U32) -> ConvertBlend.Maps & List<&2, OceanState.Ev>:
+  (m, +events) = got
+  el_hashed(hashed(ConvertBlend.g_hash(m, n), 1, events), n)
 
-def blend_applied(got: Array<U32> & List<&2, OceanState.Ev>, g: Grid.Grid, ids: Grid.Grid, +rng: Pcg.Rng, +ents: List<&2, OceanEnts.Ent>, +topo: U32) -> OceanState.Sea:
-  (o, +events) = got
-  OceanState.Sea{ConvertBlend.apply(g, o), ids, rng, ents, topo, events}
+def blend_applied(got: ConvertBlend.Maps & List<&2, OceanState.Ev>, g: Grid.Grid, ids: Grid.Grid, +rng: Pcg.Rng, +ents: List<&2, OceanEnts.Ent>, +topo: U32) -> OceanState.Sea:
+  (m, +events) = got
+  OceanState.Sea{ConvertBlend.apply(g, m), ids, rng, ents, topo, events}
 
-def blend_maps(got: Grid.Grid & Array<U32>, ids: Grid.Grid, +rng: Pcg.Rng, +ents: List<&2, OceanEnts.Ent>, +topo: U32, +events: List<&2, OceanState.Ev>, +n: U32) -> OceanState.Sea:
-  (g, o) = got
-  blend_applied(g_hashed(hashed(ConvertBlend.map_hash(o, ConvertBlend.cm_base(n), n), 0, events), n), g, ids, rng, ents, topo)
+def blend_maps(got: Grid.Grid & ConvertBlend.Maps, ids: Grid.Grid, +rng: Pcg.Rng, +ents: List<&2, OceanEnts.Ent>, +topo: U32, +events: List<&2, OceanState.Ev>, +n: U32) -> OceanState.Sea:
+  (g, m) = got
+  blend_applied(g_hashed(hashed(ConvertBlend.cm_hash(m, n), 0, events), n), g, ids, rng, ents, topo)
 
 def blend_if(tracing: Bool, +c: OceanState.Ctx, s: OceanState.Sea) -> OceanState.Sea:
   match tracing:

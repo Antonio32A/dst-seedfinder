@@ -35,12 +35,15 @@ scripts/proof.sh -j 3                              # the laws (LAWS.bend, laws/)
 - Both WebAssembly builds run on the caller's thread (no helper threads, no SharedArrayBuffer) in growable memory. Give
   them their precompiled `WebAssembly.Module` through the factory's `instantiateWasm`, and a fresh instance per run.
   They only differ in their corpus, the heap that an instance can fill before it exits with an out of memory error
-  (`BUILD_CORPUS_MB`). The memory has the size of the whole corpus from the start, but only the pages in use cost RAM.
+  (`BUILD_CORPUS_MB`). The memory starts small and doubles as the heap fills.
 - `wasm-single` fits a Cloudflare Worker's 128 MB: 102 to 105 MB a world with its 80 MB corpus (76 is the least that dumps
   every tested world, though only the windows forest of seed 59233 needs over 36). A seed with a failed attempt on an
   oversized map (the windows forest of 440560, 1210 tiles wide) needs between 96 and 112 MB and fails there.
-- `wasm` has 512 MB, so that a search only runs out on worlds far beyond any we've seen: searches that generate
-  every seed's world fill 63 to 99 MB, and up to 128 MB with 440560 among them.
+- `wasm` has 3584 MB, about what fits into WebAssembly's 4 GB. Searches that generate every seed's world fill 63 to
+  99 MB, and up to 128 MB with 440560 among them, but an attempt can be far wider: the windows forest of 2570352 tries a
+  map of 8440 x 8440 tiles, which fills 2.5 GB. Maps of up to about 9200 tiles fit. When a browser search still runs
+  out of memory, the website retries the chunk in halves and leaves only the seed that doesn't fit unchecked.
+- The native binary generates maps of up to 26200 tiles a side (the depth limit of `Grid.depth`).
 
 Keep in mind that these binaries may not be portable, so you may have to rebuild it on the system.
 

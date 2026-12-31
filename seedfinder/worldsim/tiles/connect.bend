@@ -188,7 +188,7 @@ def cells_of(+w: TileWorld.World) -> List<&2, TileWorld.Cell>:
       cells
 
 def sites_depth(+w: TileWorld.World) -> Nat:
-  Grid.depth_for(25n, TileWorld.count(w), 0n, 1)
+  Grid.depth(TileWorld.count(w))
 
 def landmasses_of(sw: Sweep) -> Landmasses:
   match sw:
@@ -595,7 +595,7 @@ def connections(+w: TileWorld.World, +conns: List<&2, TileWorld.Edge>) -> TileTa
   +depth = sites_depth(w)
   counts = count_loop(conns, Grid.alloc(depth, 0), n)
   starts = starts_loop(U32.to_nat(n), (counts, 0), 0)
-  +flat_depth = Grid.depth_for(25n, U32.from_nat(List.length(&2, TileWorld.Edge, conns)), 0n, 1)
+  +flat_depth = Grid.depth(U32.from_nat(List.length(&2, TileWorld.Edge, conns)))
   TileTable.from_list(~List<&2, U32>, bucket_lists(place_loop(conns, Buckets{starts, Grid.alloc(flat_depth, 0)}, n), n), Nil{})
 
 def labels_loop(n: Nat, got: Array<U32> & U32, +i: U32, acc: List<&2, U32>) -> Array<U32> & List<&2, U32>:
